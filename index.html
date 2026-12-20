@@ -529,11 +529,11 @@ function svgEl(tag, attrs) {
 }
 
 // 角色圖案（中心點為 0,0），外圈顏色代表品質
-function unitShape({ type, quality }, star, rim = QUALITIES[quality].color) {   // rim：圓圈外框顏色，預設是品質色
+function unitShape({ type, quality }, star) {
   const { name, color } = TYPES[type];
   const label = name.slice(0, 2);      // 圓圈裡顯示名稱前兩個字
   return `<circle cy="6" r="31" fill="#222"/>
-    <circle cy="6" r="26" fill="${color}" stroke="${rim}" stroke-width="6"/>
+    <circle cy="6" r="26" fill="${color}" stroke="${QUALITIES[quality].color}" stroke-width="6"/>
     <text y="${label.length > 1 ? 14 : 16}" text-anchor="middle" font-size="${label.length > 1 ? 21 : 28}" font-weight="bold" fill="#fff">${label}</text>
     ${star ? `<text y="-22" text-anchor="middle" font-size="20" fill="#ffe14d" stroke="#333" stroke-width="3" paint-order="stroke">${'★'.repeat(star)}</text>` : ''}`;
 }
@@ -543,7 +543,7 @@ const COIN = `<svg class="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1
 const itemsSvg = (items = []) => items.map((id, i) =>
   `<svg x="${(i - (items.length - 1) / 2) * 24 - 11}" y="38" width="22" height="22" viewBox="0 0 24 24">${itemBody(id)}</svg>`).join('');
 const itemsRow = (items = []) => items.length ? `<div class="eqs">${items.map(itemIcon).join('')}</div>` : '';
-const unitIcon = (card, star, rim) => `<svg viewBox="-40 -40 80 80">${unitShape(card, star, rim)}</svg>`;
+const unitIcon = (card, star) => `<svg viewBox="-40 -40 80 80">${unitShape(card, star)}</svg>`;
 
 /* ---------- 體質數值 ---------- */
 const ceilTo = (value, digits = 0) => Math.ceil(+(value * 10 ** digits).toFixed(6)) / 10 ** digits;
@@ -3172,7 +3172,7 @@ function render() {
     const effect = !card ? '' : up ? `<div class="ring${up === 3 ? ' gold' : ''}"></div><div class="stars">${'★'.repeat(up)}</div>`
       : units.some(u => u?.card === card) ? '<div class="shine"></div>' : '';
     const html = card
-      ? `<em>${COIN}${priceOf(card)}</em>${unitIcon(card, 0, '#111')}${effect}`
+      ? `<em>${COIN}${priceOf(card)}</em>${unitIcon(card)}${effect}`
       : '';
     if (view.dataset.html !== html) {       // 內容沒變就不重畫，光和繞圈的動畫才不會每次更新都從頭開始
       view.innerHTML = html;
