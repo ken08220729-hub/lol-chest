@@ -82,6 +82,7 @@
   #synPop .tier { color: #888; }
   #synPop .tier.on { color: #ffd21f; }
   #synPop .tier b { color: inherit; }
+  #synPop .extra { margin-top: .08rem; color: #8fd4ff; }
   #synPop .roster { display: grid; grid-template-columns: repeat(5, .62rem); gap: .08rem; margin-top: .1rem; }
   #synPop .rc { box-sizing: border-box; width: .62rem; height: .62rem; padding: .03rem; border: .04rem solid; border-radius: .08rem; background: rgba(0, 0, 0, .35); }
   #synPop .rc svg { display: block; width: 100%; height: 100%; }
@@ -468,7 +469,7 @@ const SEASON1 = [
   ['召喚師', 3, 385, 15, 5, 5, 4, 0.8, 70, 120, ['討伐隊', '戰寵']],
   ['部落勇士', 3, 390, 25, 15, 15, 1, 0.75, 0, 55, ['勇士', '森林之子', '鬥士']],
   ['黃金騎士', 4, 530, 25, 18, 18, 1, 0.75, 20, 75, ['護衛軍', '鬥士']],
-  ['死靈法師', 4, 495, 21, 6, 6, 4, 0.55, 50, 60, ['勇士', '暗黑使者', '夜貓子']],
+  ['死靈法師', 4, 495, 21, 6, 6, 4, 0.55, 50, 60, ['勇士', '暗黑使者', '夜貓子', '戰寵']],
   ['精靈女王', 4, 475, 17, 10, 10, 4, 0.9, 0, 40, ['女王威壓', '森林之子', '射手']],
   ['時間掌控者', 4, 555, 22, 22, 22, 1, 0.66, 0, 33, ['世界秩序', '平行世界', '坦克']],
   ['空間制裁者', 4, 333, 33, 11, 11, 11, 0.88, 0, 77, ['世界秩序', '平行世界', '魔法']],
@@ -492,6 +493,9 @@ TYPES.monster = { name: '怪', color: '#8a6a4a', monster: true, synergies: [], s
 // 召喚物：由技能在戰鬥中召喚，攻速固定 1；戰狼（ghost）沒有血量、不會被鎖定，不顯示血條
 TYPES['戰狼'] = { name: '戰狼', color: '#6f7c8c', summon: true, ghost: true, synergies: [], stats: { hp: 1, atk: 0, def: 0, mdef: 0, speed: 1, range: 1, mana: 0 } };
 TYPES['骷髏'] = { name: '骷髏', color: '#9a9484', summon: true, synergies: [], stats: { hp: 30, atk: 5, def: 0, mdef: 0, speed: 1, range: 1, mana: 0 } };
+// 大樹：森林之子羈絆召喚的單位，放在我方場地、不能放進備戰區；戰鬥中不會移動也不會攻擊
+TYPES['大樹'] = { name: '大樹', color: '#2f6b34', tree: true, synergies: [], stats: { hp: 200, atk: 0, def: 10, mdef: 10, speed: 0, range: 0, mana: 0, crit: 0, critDamage: 0 } };
+const TREE_CARD = { type: '大樹', quality: 0, left: 0 };
 const MONSTER_CARD = { type: 'monster', quality: 0, left: 0 };
 // 卡池：每個角色固定一種品質，是一張獨立的卡，left 為剩餘張數；選了賽季後才建立
 let CARDS = [];
@@ -530,7 +534,9 @@ function svgEl(tag, attrs) {
 
 // 角色圖案（中心點為 0,0），外圈顏色代表品質
 function unitShape({ type, quality }, star) {
-  const { name, color } = TYPES[type];
+  const { name, color, tree } = TYPES[type];
+  if (tree) return `<circle cy="6" r="31" fill="#222"/><circle cy="6" r="26" fill="${color}" stroke="#6b4a24" stroke-width="6"/>` +
+    '<path d="M-5 28V14H5V28Z" fill="#8a5a2b"/><path d="M0 -15L16 6H8L18 20H-18L-8 6H-16Z" fill="#3fae4a" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>';
   const label = name.slice(0, 2);      // 圓圈裡顯示名稱前兩個字
   return `<circle cy="6" r="31" fill="#222"/>
     <circle cy="6" r="26" fill="${color}" stroke="${QUALITIES[quality].color}" stroke-width="6"/>
@@ -807,7 +813,7 @@ const AUGMENTS = Object.fromEntries([
   ['lottery3', 2, '抽獎 III', '獲得 6 金幣，隨機獲得一個彩級增幅裝置', 'lottery'],
   ['pierce', 2, '穿甲彈', '角色額外造成 20% 的真實傷害'],
   ['dice', 2, '擲骰子', '投擲三次骰子，依點數獲得獎勵'],
-  ['lone', 2, '獨行俠', '周圍兩格沒有友軍的角色，生命 +100、攻速 +20%；場上只剩一位時效果翻倍，並再獲得物攻 +25、魔攻 +25、減傷 +10%、吸血 +10%'],
+  ['lone', 2, '獨行俠', '戰鬥開始時，周圍兩格沒有友軍的角色，生命 +100、攻速 +20%；場上只剩一位時效果翻倍，並再獲得物攻 +25、魔攻 +25、減傷 +10%、吸血 +10%'],
   ['vampire', 2, '吸血鬼病毒', '隊伍獲得 15% 吸血；溢出的恢復轉化為護盾，護盾上限 100'],
   ['rich', 2, '大富豪', '獲得 15 金幣；每回合開始時獲得 5 金幣'],
   ['floor', 2, '保底玩家', '商店刷新時，必定出現一個最高品質的角色'],
@@ -839,6 +845,7 @@ const randomCard = quality => { const group = CARDS.filter(c => c.quality === qu
 const unitName = (card, star) => `${star}★ ${QUALITIES[card.quality].name}${TYPES[card.type].name}`;
 // 裝備券：放在裝備欄，點擊後四選一
 const ADVANCED_IDS = ADVANCED_ITEMS.map(item => item[0]);
+const randomAdvanced = () => ADVANCED_IDS[randInt(0, ADVANCED_IDS.length - 1)];
 const COUPONS = {
   couponBasic: { name: '基礎裝備券', ids: BASIC_IDS },
   couponAdv: { name: '高級裝備券', ids: ADVANCED_IDS },
@@ -1093,7 +1100,7 @@ function renderHud() {
 }
 
 /* ---------- 羈絆 ---------- */
-// steps：各階段需要的不同角色數（門檻之後加入，目前沒有）；color：該羈絆的代表色，也是角色圖示的底色；icon：24×24 的自製圖示
+// color：該羈絆的代表色，也是角色圖示的底色；icon：24×24 的自製圖示
 const star4 = (c, r = 10) => shape(`M12 ${12 - r}L${12 + r * .22} ${12 - r * .22}L${12 + r} 12L${12 + r * .22} ${12 + r * .22}L12 ${12 + r}L${12 - r * .22} ${12 + r * .22}L${12 - r} 12L${12 - r * .22} ${12 - r * .22}Z`, c);
 const SYNERGIES = {
   '勇士': { color: '#c0392b', icon: sword('#e8e8e8') },
@@ -1115,21 +1122,100 @@ const SYNERGIES = {
   '女王威壓': { color: '#b7950b', icon: shape('M3 18L4 7L9 12L12 4L15 12L20 7L21 18Z', '#ffd21f') + line(3.5, 21, 20.5, 21, '#c9a000', 2.2) },
   '世界秩序': { color: '#7f6a00', icon: ring(9, '#e8c14a', 2) + '<ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="#e8c14a" stroke-width="1.6"/>' + line(3, 12, 21, 12, '#e8c14a', 1.6) },
 };
+// 各羈絆的門檻與效果說明（steps：每階段需要的角色數，護衛軍是場上不同護衛軍角色的總星級）；效果程式寫在後面的戰鬥區段
+Object.entries({
+  '鬥士': { steps: [2, 4, 6], text: [
+    '鬥士生命高於 50% 時 減傷 +5%，低於 50% 時 減傷 +10%',
+    '鬥士生命高於 50% 時 減傷 +8%，低於 50% 時 減傷 +16%',
+    '鬥士生命高於 50% 時 減傷 +12%，低於 50% 時 減傷 +25%，並且首次低於 50% 時獲得 10% 最大生命的護盾'] },
+  '勇士': { steps: [3, 4, 5, 6], text: [
+    '勇士獲得物攻 +10、魔攻 +10', '額外獲得 10% 最大生命', '勇士造成的 5% 傷害會恢復生命最少的勇士單位', '上述效果翻倍'] },
+  '討伐隊': { steps: [2, 4, 6], text: [
+    '擊殺敵軍時獲得 2 報酬', '擊殺敵軍時獲得 5 報酬', '擊殺敵軍時獲得 13 報酬，戰鬥結束後每剩餘一個友軍再獲得 7 報酬'] },
+  '森林之子': { steps: [3, 4], text: ['召喚一棵可放置的大樹', '召喚第 2 棵大樹'] },
+  '射手': { steps: [2, 3, 5], text: ['每次普攻攻速 +3%，最高 5 層', '每次普攻攻速 +8%，最高 5 層', '每次普攻攻速 +15%，最高 5 層'] },
+  '支援': { steps: [2, 4], text: ['戰鬥開始時全隊獲得 100 護盾，持續 4 秒', '戰鬥開始時全隊獲得 250 護盾，持續 4 秒'] },
+  '魔法': { steps: [3, 4, 5], text: ['全隊魔攻 +10，魔法單位魔攻 +15', '全隊魔攻 +10，魔法單位魔攻 +25', '全隊魔攻 +20，魔法單位魔攻 +50'] },
+  '暗黑使者': { steps: [2, 4], text: ['生命首次低於 50% 時獲得無敵和不可選中狀態，持續 1 秒', '觸發時額外獲得物攻 +20、魔攻 +20、魔力 +30'] },
+  '夜貓子': { steps: [3, 4], text: ['戰鬥開始 10 秒後，夜貓子單位獲得快速移動和攻速 +30%', '觸發後額外獲得增傷 10%，攻速提升至 +60%'] },
+  '護衛軍': { steps: [3, 6, 9, 12, 15], byStar: true, text: [
+    '護衛軍單位物防 +5、魔防 +5', '額外獲得物攻 +15、魔攻 +15', '護衛軍單位額外造成 25% 魔法傷害',
+    '額外獲得 15% 最大生命', '每 2 秒隨機暈眩一個敵人，並造成 10% 最大生命的魔法傷害'] },
+  '坦克': { steps: [2, 3, 4], text: ['坦克單位物防 +10、魔防 +10', '坦克單位物防 +15、魔防 +15', '坦克單位物防 +30、魔防 +30，減傷 +12%'] },
+  '戰寵': { steps: [2, 3, 4], text: ['召喚物造成的傷害增加 20%', '召喚物造成的傷害增加 50%', '戰寵單位額外獲得每秒回魔 +3'] },
+  '平行世界': { steps: [3, 5], text: ['每 3 秒獲得隨機效果', '隨機效果獲得強化'] },
+  '女王威壓': { steps: [1], text: ['戰鬥開始時，敵軍攻速 -30%，持續 5 秒'] },
+  '世界秩序': { steps: [2], text: ['經過 8 秒後，造成最高傷害的敵軍受到 999 真實傷害；敵人死亡時，世界秩序單位永久物攻 +1、魔攻 +1'] },
+}).forEach(([id, rule]) => Object.assign(SYNERGIES[id], rule));
 for (const [id, synergy] of Object.entries(SYNERGIES)) synergy.name = id;
 for (const type of Object.values(TYPES)) if (type.synergies.length) type.color = SYNERGIES[type.synergies[0]].color;   // 角色圖示底色 = 第一個羈絆的顏色
 
-// 場上（我方場地）角色達成的羈絆：同一個角色不重複計算；tier 是已達成的階段數（0 = 還沒亮起）
+// 場上（我方場地）角色達成的羈絆：同一個角色不重複計算（護衛軍算不同角色的總星級）；tier 是已達成的階段數（0 = 還沒亮起）
 function synergyStatus() {
-  const types = new Set(units.slice(0, BOARD_SIZE).filter(Boolean).map(u => u.card.type));
-  return Object.entries(SYNERGIES).map(([id, { steps = [] }]) => {
-    const count = [...types].filter(type => TYPES[type].synergies.includes(id)).length;
-    return { id, count, tier: steps.filter(step => count >= step).length };
-  }).filter(synergy => synergy.count > 0);
+  const stars = new Map();           // 場上的角色 → 最高星級
+  for (const u of units.slice(0, BOARD_SIZE)) if (u && !u.tree) stars.set(u.card.type, Math.max(stars.get(u.card.type) ?? 0, u.star));
+  return Object.entries(SYNERGIES).map(([id, { steps, byStar }]) => {
+    const members = [...stars].filter(([type]) => TYPES[type].synergies.includes(id));
+    const count = members.reduce((sum, [, star]) => sum + (byStar ? star : 1), 0);
+    return { id, count, members: members.length, tier: steps.filter(step => count >= step).length };
+  }).filter(synergy => synergy.members > 0);
+}
+const synergyTiers = () => Object.fromEntries(synergyStatus().map(s => [s.id, s.tier]));   // 各羈絆目前的階段（沒有角色的羈絆沒有這一項）
+
+// 討伐隊的報酬、世界秩序獲得的攻擊：整場遊戲累計
+let bounty = 0;                  // 目前累計的報酬
+let bountyDone = 0;              // 已領過幾層門檻
+let worldBonus = 0;              // 世界秩序單位永久獲得的物攻和魔攻（各加這麼多）
+const treeSpots = [null, null];  // 兩棵大樹上次放的位置（我方場地的格子編號 0~31）
+
+// 羈絆給角色的固定加成（不用在戰鬥中判斷的）
+function synergyStats(unit, stats) {
+  const type = unit.card.type;
+  const tiers = synergyTiers();
+  const own = id => TYPES[type].synergies.includes(id) ? tiers[id] ?? 0 : 0;   // 這個角色所屬羈絆的階段，不屬於就是 0
+  let hpPct = 0;
+  const brave = own('勇士');
+  if (brave) {
+    const k = brave >= 4 ? 2 : 1;
+    stats.physAtk += 10 * k;
+    stats.magicAtk += 10 * k;
+    if (brave >= 2) hpPct += 10 * k;
+  }
+  const guard = own('護衛軍');
+  if (guard >= 1) { stats.def += 5; stats.mdef += 5; }
+  if (guard >= 2) { stats.physAtk += 15; stats.magicAtk += 15; }
+  if (guard >= 4) hpPct += 15;
+  const tank = own('坦克');
+  if (tank) { stats.def += [10, 15, 30][tank - 1]; stats.mdef += [10, 15, 30][tank - 1]; }
+  if (tank >= 3) stats.damageDown += 12;
+  if (own('魔法')) stats.magicAtk += [15, 25, 50][own('魔法') - 1];             // 魔法單位：獨立的加成，不和全隊相加
+  else if (tiers['魔法']) stats.magicAtk += [10, 10, 20][tiers['魔法'] - 1];    // 其他角色：全隊加成
+  if (own('戰寵') >= 3) stats.manaRegen += 3;
+  if (own('世界秩序')) { stats.physAtk += worldBonus; stats.magicAtk += worldBonus; }
+  if (hpPct) stats.hp = ceilTo(stats.hp * (1 + hpPct / 100));
+}
+
+// 森林之子：達到門檻就在我方場地出現大樹，沒達到就消失；大樹記住上次的位置，那格有角色就改放在最近的空格
+function syncTrees() {
+  if (inBattle) return;
+  const want = synergyTiers()['森林之子'] ?? 0;
+  for (let i = 0; i < 2; i++) {
+    const at = units.findIndex((u, slot) => slot < BOARD_SIZE && u?.tree === i + 1);
+    if (at >= 0) treeSpots[i] = at;
+    if (i >= want && at >= 0) units[at] = null;
+    else if (i < want && at < 0) {
+      const spot = BOARD_SIZE + (treeSpots[i] ?? [26, 29][i]);
+      const free = Array.from({ length: BOARD_SIZE }, (_, slot) => slot).filter(slot => !units[slot])
+        .sort((a, b) => distance(spot, BOARD_SIZE + a) - distance(spot, BOARD_SIZE + b));
+      if (free.length) units[free[0]] = { card: TREE_CARD, star: 0, items: [], tree: i + 1 };
+    }
+  }
 }
 
 // 場上角色套用羈絆效果後的體質
 function allyStats(unit) {
   const stats = statsOf(unit);
+  if (!unit.tree) synergyStats(unit, stats);
   if (hasAug('power')) { stats.physAtk += 15; stats.magicAtk += 15; }
   const slot = units.indexOf(unit);
   if (usefulPct() && slot >= 0 && slot < BOARD_SIZE) stats[slot < BOARD_SIZE / 2 ? 'damageDown' : 'damageUp'] += usefulPct();   // 前兩排減傷、後兩排增傷
@@ -1156,7 +1242,8 @@ const countText = svgEl('text', {
   x: BOARD_W / 2, y: (centerOf(0).y + centerOf(3 * COLS).y) / 2, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
   'font-size': 190, 'font-weight': 'bold', fill: '#fff', opacity: .3, 'pointer-events': 'none',
 });
-const boardCount = () => units.slice(0, BOARD_SIZE).filter(Boolean).length;
+const boardUnits = () => units.slice(0, BOARD_SIZE).filter(u => u && !u.tree);   // 場上的角色（大樹不算）
+const boardCount = () => boardUnits().length;
 
 function buildBoard() {
   board.setAttribute('viewBox', `0 0 ${BOARD_W} ${BOARD_H}`);
@@ -1412,11 +1499,14 @@ const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 // combat：戰鬥中的狀態，沒在戰鬥時是 null
 let combat = null;
 
-function makeFighter(side, cell, unit) {
+function makeFighter(side, cell, unit, tiers = synergyTiers()) {
   const stats = side === 'ally' ? allyStats(unit) : statsOf(unit);
+  const { synergies } = TYPES[unit.card.type];
   return {
     side, unit, stats, hp: stats.hp, shields: [], get shield() { return this.shields.reduce((sum, seg) => sum + seg.v, 0); }, mana: TYPES[unit.card.type].startMana ?? 0, cell, ...centerOf(cell), move: null, target: null, nextAttack: 0, cast: null, dead: false,
     items: [...(unit.items ?? [])], fx: {}, drones: [], stunUntil: 0, invulUntil: 0, hitBy: new Map(),
+    syn: side === 'ally' ? Object.fromEntries(synergies.map(id => [id, tiers[id] ?? 0])) : {},   // 這個角色所屬羈絆的階段
+    ...(unit.tree ? { tree: true, summon: true } : {}),                                          // 大樹：不算角色，不行動
     noLockUntil: TYPES[unit.card.type].job === '刺客' ? BATTLE_DELAY + 1 : 0,   // 刺客：開戰第一秒不會被鎖定
   };
 }
@@ -1510,13 +1600,15 @@ function rollDrop() {
 }
 
 function startBattle() {
-  if (inBattle || gameOver || !units.slice(0, BOARD_SIZE).some(Boolean)) return;
+  if (inBattle || gameOver || !boardCount()) return;
   inBattle = true;
   // 我方場地第 i 格 = 格子編號 BOARD_SIZE + i
-  const allies = units.slice(0, BOARD_SIZE).flatMap((unit, i) => unit ? [makeFighter('ally', BOARD_SIZE + i, unit)] : []);
+  const tiers = synergyTiers();                      // 羈絆階段在開戰時就定下來
+  const allies = units.slice(0, BOARD_SIZE).flatMap((unit, i) => unit ? [makeFighter('ally', BOARD_SIZE + i, unit, tiers)] : []);
   const fighters = [...allies, ...spawnEnemies()];
   combat = { fighters, occupied: new Map(fighters.map(f => [f.cell, f])), bullets: [], clock: 0, last: performance.now(), result: null, endAt: 0, effects: [], nextDetail: 0,
-    started: false, timers: [], burnUntil: 0, loss: 0, shift: 0, swords: [], smoke: null, timeStop: null };
+    started: false, timers: [], burnUntil: 0, loss: 0, shift: 0, swords: [], smoke: null, timeStop: null, tiers,
+    summonUp: [0, 20, 50, 50][tiers['戰寵'] ?? 0] };
   fighters.forEach(buildFighterView);
   // 每回合必掉一顆獎勵球，45% 再掉第二顆；事先分給不同的敵人，該敵人死亡時才掉出來
   const foes = shuffled(fighters.filter(f => f.side === 'enemy'));
@@ -1555,7 +1647,7 @@ function drawFighter(f) {
   const progress = f.move ? f.move.t / f.move.dur : 0;
   f.x = from.x + (to.x - from.x) * progress;
   f.y = from.y + (to.y - from.y) * progress;
-  f.view.setAttribute('transform', `translate(${f.x},${f.y})${f.summon ? ' scale(.75)' : ''}`);   // 召喚物小一點
+  f.view.setAttribute('transform', `translate(${f.x},${f.y})${f.summon && !f.tree ? ' scale(.75)' : ''}`);   // 召喚物小一點
   if (f.hpBar) {
     const total = Math.max(f.stats.hp, f.hp + f.shield);   // 生命加護盾超過最大生命時，整條血條按總量縮放
     f.hpBar.setAttribute('width', BAR_W * f.hp / total);
@@ -1647,13 +1739,14 @@ function think(f) {
   if (combat.clock < (f.rootUntil ?? 0)) return;          // 黃金騎士 3 星：技能後待在原地
   const next = nextStep(f.cell, targetCell, range, !solid(f));
   if (next !== null) {
-    f.move = { to: next, t: 0, dur: f.fx.rush ? MOVE_TIME / 2 : MOVE_TIME };   // 快速移動 = 跑速兩倍
+    f.move = { to: next, t: 0, dur: f.fx.rush || f.fx.night ? MOVE_TIME / 2 : MOVE_TIME };   // 快速移動 = 跑速兩倍
     occupy(next, f);
   }
 }
 
 // 每格固定 0.4 秒；走完一格馬上接著下一個行動，時間不浪費所以不會一頓一頓
 function advance(f, dt) {
+  if (f.tree) return;                    // 大樹不會移動也不會攻擊
   let left = dt;
   for (let i = 0; i < 4; i++) {
     if (f.move) {
@@ -1695,6 +1788,11 @@ function attack(f) {
   if (lance) lanceStrike(f, target, lance.lance);
   if (combat.clock < (f.fx.frenzyUntil ?? 0)) heal(f, f.fx.frenzyHeal);   // 獸人：狂熱期間每次普攻恢復生命
   onAttack(f, crit);
+  const archer = synTier(f, '射手');                    // 射手羈絆：每次普攻攻速提升，最多 5 層
+  if (archer && (f.fx.archer ?? 0) < 5) {
+    f.fx.archer = (f.fx.archer ?? 0) + 1;
+    f.fx.speedPct = (f.fx.speedPct ?? 0) + [3, 8, 15][archer - 1];
+  }
   gainMana(f, MANA_PER_ATTACK + 5 * count(f, 'magicHat'));
   if (f.stats.mana && SKILLS[f.unit.card.type] && f.mana >= f.stats.mana) f.cast = { at: combat.clock + SKILL_DELAY, target };   // 魔力滿了，間隔後釋放技能
   else f.nextAttack = has(f, 'machineBow') && Math.random() < 0.15 ? combat.clock : combat.clock + 1 / attackSpeed(f);   // 機械弓：連射 = 無視冷卻馬上再次普攻
@@ -2436,7 +2534,7 @@ function attackSpeed(f) {
   const agile = 50 * count(f, 'lightSet') * Math.max(0, 1 - (combat.clock - (f.fx.agileAt ?? -Infinity)) / 4);
   const rage = hasAug('rage') && f.side === 'ally' ? 50 * Math.max(0, 1 - (combat.clock - (f.fx.rageAt ?? -Infinity)) / 3) : 0;   // 狂怒連擊：3 秒內衰減
   const lance = f.shields.some(seg => seg.lance) ? 40 : 0;      // 騎士：護盾存在期間攻速 +40%
-  return Math.min(6, f.stats.speed * (1 + ((f.fx.speedPct ?? 0) + (f.fx.loneSpeed ?? 0) + agile + rage + lance) / 100));
+  return Math.min(6, f.stats.speed * (1 + ((f.fx.speedPct ?? 0) + (f.fx.loneSpeed ?? 0) + (f.fx.nightSpeed ?? 0) + agile + rage + lance) / 100));
 }
 
 // 護盾分成一份一份：stun 表示這份被打破時會暈眩附近敵人（生命護盾）
@@ -2453,6 +2551,7 @@ const liveStats = f => ({
   mdef: Math.round(armorOf(f, 'magic') * 10) / 10,
   lifesteal: lifestealOf(f),
   damageUp: f.stats.damageUp + (combat?.otBonus ?? 0),
+  damageDown: damageDownOf(f),
 });
 
 function initItems(f) {
@@ -2505,16 +2604,19 @@ function fireBolts(f, target) {
 
 const lowest = list => list.reduce((best, f) => (!best || f.hp < best.hp ? f : best), null);
 
+// 每隔 interval 秒執行一次 fn（dt 是這一幀前進的時間）
+function tickEvery(f, dt, key, interval, fn) {
+  f.fx[key] = (f.fx[key] ?? 0) + dt;
+  while (f.fx[key] >= interval) {
+    f.fx[key] -= interval;
+    fn();
+  }
+}
+
 // 每次戰鬥時間前進時：回魔、定時效果
 function itemTick(f, dt) {
   const fx = f.fx;
-  const every = (key, interval, fn) => {
-    fx[key] = (fx[key] ?? 0) + dt;
-    while (fx[key] >= interval) {
-      fx[key] -= interval;
-      fn();
-    }
-  };
+  const every = (key, interval, fn) => tickEvery(f, dt, key, interval, fn);
   const foes = () => combat.fighters.filter(e => !e.dead && e.side !== f.side && lockable(e));
   if (activeCount(f, 'voidCrystal') && !fx.voidDone && combat.clock >= f.stunUntil) {   // 5 秒後的強化
     fx.voidDone = true;
@@ -2539,17 +2641,83 @@ function itemTick(f, dt) {
   }
 }
 
+/* ----- 羈絆的戰鬥效果（固定加成在 synergyStats） ----- */
+const synTier = (f, id) => f.syn?.[id] ?? 0;                      // 這個角色所屬羈絆的階段，不屬於或敵人都是 0
+const WARRIOR_DOWN = [[5, 10], [8, 16], [12, 25]];                // 鬥士減傷：[生命高於 50%, 低於 50%]
+const damageDownOf = f => f.stats.damageDown + (synTier(f, '鬥士') ? WARRIOR_DOWN[synTier(f, '鬥士') - 1][f.hp > f.stats.hp / 2 ? 0 : 1] : 0);
+
+// 森林之子：每有一棵大樹，森林之子單位每秒恢復 1% 最大生命、每 3 秒物攻魔攻 +3
+function synergyTick(f, dt) {
+  if (!synTier(f, '森林之子')) return;
+  const trees = combat.fighters.filter(t => t.tree && !t.dead).length;
+  if (!trees) return;
+  tickEvery(f, dt, 'forestHeal', 1, () => heal(f, f.stats.hp * 0.01 * trees));
+  tickEvery(f, dt, 'forestAtk', 3, () => { f.stats.physAtk += 3 * trees; f.stats.magicAtk += 3 * trees; });
+}
+
+// 平行世界：每 3 秒隨機一個效果（5 個角色時效果翻倍）
+function worldEffect(sys, k) {
+  const allies = aliveOf('ally');
+  const foes = aliveOf('enemy').filter(lockable);
+  const pick = (list, n = 1) => shuffled(list).slice(0, n);
+  switch (randInt(0, 5)) {
+    case 0: for (const f of allies) { f.fx.speedPct = (f.fx.speedPct ?? 0) + 5 * k; addFloat(f, `攻速+${5 * k}%`, '#ffd21f', false); } break;
+    case 1: if (foes.length) area(sys, cellOf(pick(foes)[0]), 1, 30 * k, 'phys'); break;
+    case 2: for (const f of pick(allies, 2)) giveShield(f, 70 * k); break;
+    case 3: if (allies.length) heal(lowest(allies), 50 * k); break;
+    case 4: if (allies.length) { gold += 2 * k; addFloat(pick(allies)[0], `+${2 * k}金幣`, '#ffd21f', false); render(); } break;
+    default: if (allies.length) { const f = pick(allies)[0]; f.stats.physAtk += 8 * k; f.stats.magicAtk += 8 * k; addFloat(f, `攻擊+${8 * k}`, EFFECT_COLORS.phys, false); }
+  }
+}
+
+// 戰鬥開始時的羈絆效果
+function startSynergies(allies, foes, sys) {
+  const tiers = combat.tiers;
+  const members = id => allies.filter(f => synTier(f, id));
+  if (tiers['支援']) for (const f of allies) {                                 // 全隊護盾 4 秒
+    giveShield(f, [100, 250][tiers['支援'] - 1]);
+    const seg = f.shields.at(-1);
+    after(4, () => { f.shields = f.shields.filter(s => s !== seg); });
+  }
+  if (tiers['女王威壓']) for (const e of foes) speedBuff(e, -30, 5);
+  if (tiers['夜貓子']) schedule(10, () => {
+    for (const f of members('夜貓子').filter(f => !f.dead)) {
+      f.fx.night = true;
+      f.fx.nightSpeed = tiers['夜貓子'] >= 2 ? 60 : 30;
+      if (tiers['夜貓子'] >= 2) f.stats.damageUp += 10;
+      addFloat(f, '夜行', '#9a9ab8', false);
+    }
+  });
+  if (tiers['平行世界']) {
+    const roll = () => { worldEffect(sys, tiers['平行世界'] >= 2 ? 2 : 1); after(3, roll); };
+    after(3, roll);
+  }
+  if (tiers['世界秩序']) schedule(8, () => {                                  // 造成最高傷害的敵軍
+    const top = aliveOf('enemy').reduce((best, e) => !best || (e.dealt ?? 0) > (best.dealt ?? 0) ? e : best, null);
+    if (top) { lightning(top, 1.2); hit(sys, top, 999, 'true', false, false); }
+  });
+  if (tiers['護衛軍'] >= 5) {
+    const stunOne = () => {
+      const e = shuffled(aliveOf('enemy').filter(lockable))[0];
+      if (e) { stun(e, 1); hit(sys, e, e.stats.hp * 0.1, 'magic', false, false); }
+      after(2, stunOne);
+    };
+    after(2, stunOne);
+  }
+}
+
 // 傷害 = 原始傷害 × 增傷 → 防禦減傷（真傷無視防禦）→ 再扣除減傷
-// pen：無視這個比例的防禦（0.3 = 無視 30%）
-function hit(from, to, raw, kind, crit, flash = true, pen = 0) {
+// pen：無視這個比例的防禦（0.3 = 無視 30%）；extra：額外傷害（不會再觸發額外傷害）
+function hit(from, to, raw, kind, crit, flash = true, pen = 0, extra = false) {
   const source = dmgSource;
   dmgSource = null;
   if (to.dead || untargetable(to)) return;
   let damage = raw * (1 + (from.stats.damageUp + (combat.otBonus ?? 0)) / 100);
+  if (from.summon && from.side === 'ally') damage *= 1 + combat.summonUp / 100;   // 戰寵羈絆：召喚物傷害增加
   if (kind !== 'true') damage *= 1 - defenseReduction(armorOf(to, kind) * (1 - pen)) / 100;
   if (kind === 'phys') damage *= 0.85 ** count(to, 'metalArmor');
   if (kind === 'magic') damage *= 0.85 ** count(to, 'nightCloak');
-  damage *= 1 - to.stats.damageDown / 100;
+  damage *= 1 - damageDownOf(to) / 100;
   damage = Math.max(1, Math.round(damage));
   // 護盾依取得順序逐份吸收傷害；生命護盾的那一份被打破就會觸發暈眩
   let absorbed = 0;
@@ -2574,13 +2742,20 @@ function hit(from, to, raw, kind, crit, flash = true, pen = 0) {
     if (ally) heal(ally, damage * 0.2 * count(from, 'healStaff'), from);
   }
   if (has(from, 'cupidBow')) to.fx.shred = true;
+  const brave = synTier(from, '勇士');                    // 勇士羈絆：造成傷害的一部分恢復生命最少的勇士
+  if (brave >= 3) {
+    const ally = lowest(combat.fighters.filter(a => !a.dead && a.side === from.side && synTier(a, '勇士')));
+    if (ally) heal(ally, damage * (brave >= 4 ? 0.1 : 0.05), from);
+  }
   if (to.hp <= 0) {
     die(to, from);
     return;
   }
   if (source && TYPES[to.unit.card.type].job === '坦克') gainMana(to, source === 'basic' ? 1 : 5);   // 坦克：受到角色普攻 +1 魔力、受到角色技能傷害 +5 魔力（其他來源和額外傷害都不算）
   onDamaged(to, before, broken);
-  if (kind !== 'true' && from.side === 'ally' && !from.sys && hasAug('pierce')) hit(from, to, damage * 0.2, 'true', false, false);   // 穿甲彈：額外 20% 真傷
+  if (extra || from.side !== 'ally' || from.sys) return;
+  if (kind !== 'true' && hasAug('pierce')) hit(from, to, damage * 0.2, 'true', false, false, 0, true);   // 穿甲彈：額外 20% 真傷
+  if (synTier(from, '護衛軍') >= 3) hit(from, to, damage * 0.25, 'magic', false, false, 0, true);       // 護衛軍羈絆：額外 25% 魔法傷害
 }
 
 // 受到傷害後的效果（還活著才會觸發）
@@ -2594,6 +2769,20 @@ function onDamaged(f, before, stunBroken) {
   if (activeCount(f, 'ghillie') && !f.fx.ghillie && crossed(0.6)) {
     f.fx.ghillie = true;
     f.invulUntil = combat.clock + 2;
+  }
+  if (synTier(f, '鬥士') >= 3 && !f.fx.fighterShield && crossed(0.5)) {      // 鬥士羈絆 6：首次低於 50% 獲得護盾
+    f.fx.fighterShield = true;
+    giveShield(f, max * 0.1);
+  }
+  if (synTier(f, '暗黑使者') && !f.fx.dark && crossed(0.5)) {                // 暗黑使者：首次低於 50% 無敵 1 秒
+    f.fx.dark = true;
+    f.invulUntil = Math.max(f.invulUntil, combat.clock + 1);
+    addFloat(f, '無敵', '#9a7fe0', false);
+    if (synTier(f, '暗黑使者') >= 2) {
+      f.stats.physAtk += 20;
+      f.stats.magicAtk += 20;
+      gainMana(f, 30);
+    }
   }
   gainMana(f, count(f, 'manaShield'));
   if (stunBroken) {
@@ -2623,6 +2812,11 @@ function die(f, killer) {
   f.onDeath?.(f);                      // 骷髏：死亡時爆炸
   for (const s of combat.fighters) if (s.owner === f && !s.dead) TYPES[s.unit.card.type].ghost ? removeFighter(s) : die(s);   // 召喚者死亡，召喚物一併死亡
   if (f.side === 'enemy' && !f.summon) {
+    if (killer.side === 'ally' && combat.tiers['討伐隊']) bounty += [2, 5, 13][combat.tiers['討伐隊'] - 1];   // 討伐隊：擊殺敵軍獲得報酬
+    if (combat.tiers['世界秩序']) {                                                                           // 世界秩序：敵人死亡，世界秩序單位永久變強
+      worldBonus++;
+      for (const a of combat.fighters) if (!a.dead && synTier(a, '世界秩序')) { a.stats.physAtk++; a.stats.magicAtk++; }
+    }
     for (const a of combat.fighters) {   // 擊殺、助攻的獎勵
       if (a.dead || a.side !== killer.side) continue;
       const assist = a !== killer && combat.clock - (f.hitBy.get(a) ?? -Infinity) <= ASSIST_TIME;
@@ -2814,12 +3008,12 @@ function reviveDead(dead) {
   addFloat(raised, '復活', '#c77dff', false);
 }
 
-// 時間掌控者：生命低於 88% 時時間暫停 2 秒（只有他能動）→ 時間快速倒回戰鬥 30 秒、所有角色快速回滿血 → 除了他，所有角色受到 9999 真傷（無視減傷）。沒有次數限制，只要生命又低於 88% 就會再次觸發
+// 時間掌控者：生命低於 99% 時時間暫停 2 秒（只有他能動）→ 時間快速倒回戰鬥 30 秒、所有角色快速回滿血 → 除了他，所有角色受到 9999 真傷（無視減傷）。沒有次數限制，只要生命又低於 99% 就會再次觸發
 const TIME_STOP_PAUSE = 2;
 const TIME_STOP_REWIND = 0.6;
 function checkTimeStop() {
   if (combat.result) return;
-  const keeper = combat.fighters.find(f => !f.dead && isLegend3(f, '時間掌控者') && f.hp < f.stats.hp * 0.88);
+  const keeper = combat.fighters.find(f => !f.dead && isLegend3(f, '時間掌控者') && f.hp < f.stats.hp * 0.99);
   if (!keeper) return;
   combat.timeStop = { keeper, phase: 'pause', t: 0 };
   for (const f of combat.fighters) if (f !== keeper && !f.dead) f.view.style.filter = 'grayscale(1) brightness(.7)';
@@ -2872,6 +3066,7 @@ function onBattleStart() {
   const foes = aliveOf('enemy');
   combat.fighters.forEach(initItems);       // 敵人的裝備也要生效
   startLegends();
+  if (hasAug('lone')) for (const f of allies) f.fx.loneStart = allies.every(a => a === f || distance(cellOf(f), cellOf(a)) > 2);   // 獨行俠：戰鬥開始時周圍兩格沒有友軍
 
   // 增幅裝置：傷害來源是隊伍本身（sys），不會觸發擊殺獎勵
   const sys = { side: 'ally', sys: true, stats: { damageUp: 0, lifesteal: 0, hp: 1 }, items: [], fx: {}, hp: 1, dead: false, x: 0, y: 0, hitBy: new Map() };
@@ -2895,6 +3090,7 @@ function onBattleStart() {
     allies.forEach(f => { f.stats.damageUp += 20; f.stats.damageDown += 20; });
     for (let t = 1; t <= 10; t++) schedule(t, () => aliveOf('ally').forEach(f => { f.stats.damageUp -= 2; f.stats.damageDown -= 2; }));
   }
+  startSynergies(allies, foes, sys);
 }
 
 function runTimers() {
@@ -2911,8 +3107,7 @@ const loneBuff = lvl => ({ hp: 100 * lvl, speed: 20 * lvl, atk: lvl === 2 ? 25 :
 function loneTick() {
   const allies = aliveOf('ally');
   for (const f of allies) {
-    const alone = allies.every(a => a === f || distance(cellOf(f), cellOf(a)) > 2);
-    const lvl = alone ? (allies.length === 1 ? 2 : 1) : 0;
+    const lvl = f.fx.loneStart ? (allies.length === 1 ? 2 : 1) : 0;      // 第一段只在戰鬥開始時判定（見 onBattleStart）；之後只剩一位才升到第二段
     const old = f.fx.lone ?? 0;
     if (lvl === old) continue;
     f.fx.lone = lvl;
@@ -2968,6 +3163,7 @@ function simulate(dt) {
     if (f.dead) continue;
     if (f.stats.manaRegen) gainMana(f, f.stats.manaRegen * active);   // 每秒回魔（裝備、三星傳說）
     if (f.items.length) itemTick(f, active);
+    synergyTick(f, active);
   }
   if (active > 0) for (const f of combat.fighters) if (!f.dead) advance(f, active);
   moveBullets(dt);
@@ -3015,6 +3211,7 @@ function finishBattle() {
     if (!lost) gold += 1;
     streak = lost ? Math.min(streak, 0) - 1 : Math.max(streak, 0) + 1;
   }
+  if (combat.tiers['討伐隊'] >= 3) bounty += 7 * aliveOf('ally').length;   // 討伐隊 6：戰鬥結束後每剩餘一個友軍再獲得報酬
   fightLayer.replaceChildren();
   effectLayer.replaceChildren();
   const loss = combat.loss;
@@ -3033,7 +3230,29 @@ function finishBattle() {
   refreshShop();
   merge();                             // 戰鬥結束後補做場上角色的合成
   render();
+  claimBounty();
   if (roundInfo().augment) offerAugment();
+}
+
+// 討伐隊的報酬到達門檻：新回合開始時發放獎勵（獎勵球掉進場地，和骰子獎勵一樣）
+const BOUNTY = [
+  [10, () => rewardGold(5)],
+  [25, () => { rewardItem(randomBasic()); rewardGold(3); }],
+  [50, () => { rewardItem(randomBasic()); for (let i = 0; i < 2; i++) rewardUnit(randomCard(2), 1); }],
+  [85, () => rewardGold(12)],
+  [140, () => { rewardItem('couponBasic'); rewardGold(6); }],
+  [200, () => { rewardItem(randomAdvanced()); rewardItem(randomBasic()); }],
+  [275, () => { for (let i = 0; i < 2; i++) rewardUnit(randomCard(3), 1); rewardGold(4); }],
+  [360, () => rewardGold(25)],
+  [500, () => { rewardUnit(randomCard(4), 1); rewardItem('couponAdv'); for (let i = 0; i < 2; i++) rewardItem(randomBasic()); }],
+  [700, () => { for (let i = 0; i < 2; i++) rewardUnit(randomCard(3), 2); rewardGold(30); for (let i = 0; i < 2; i++) rewardItem('couponAdv'); }],
+  [1000, () => { rewardQueue.push({ type: 'gold', amount: 50 }); rewardUnit(randomCard(4), 2); }],
+  [1500, () => { rewardUnit(randomCard(4), 3); rewardQueue.push({ type: 'gold', amount: 100 }); for (let i = 0; i < 3; i++) rewardItem('couponAdv'); }],
+];
+function claimBounty() {
+  const before = bountyDone;
+  while (bountyDone < BOUNTY.length && bounty >= BOUNTY[bountyDone][0]) BOUNTY[bountyDone++][1]();
+  if (bountyDone > before) flushRewards();
 }
 
 // 戰鬥中只能調整備戰區
@@ -3051,7 +3270,7 @@ function renderDetail() {
   const base = statsOf(selected);
   const stats = fighter ? liveStats(fighter) : units.slice(0, BOARD_SIZE).includes(selected) ? allyStats(selected) : base;
   const type = TYPES[card.type];
-  const quality = type.monster ? { name: '野怪', color: '#b08a60' } : type.summon ? { name: '召喚物', color: '#9aa4b2' } : QUALITIES[card.quality];
+  const quality = type.monster ? { name: '野怪', color: '#b08a60' } : type.summon ? { name: '召喚物', color: '#9aa4b2' } : type.tree ? { name: '羈絆', color: '#3f8f3f' } : QUALITIES[card.quality];
   // 技能說明與詳情算式：數字用效果顏色；X 為物攻、魔攻或生命 × 比例；最右邊列出各星級基礎值，目前星級用白色
   const paint = (text, color) => `<b style="color:${color}">${text}</b>`;
   const info = SKILLS[card.type];
@@ -3085,7 +3304,7 @@ function renderDetail() {
       `${ICONS.mana}<b>${fmt(manaNow)}/${fmt(stats.mana)}</b><span title="每秒回魔">${ICONS.manaRegen}+${fmt(stats.manaRegen)}</span></div>` : '');   // 沒有魔力的角色不顯示魔力條
   const html = `
     <div class="head">${unitIcon(card, star)}<b>${type.name}</b><span style="background:${quality.color}">${quality.name}</span>
-      ${units.includes(selected) ? `<div class="equips">${Array.from({ length: MAX_ITEMS }, (_, i) => {
+      ${units.includes(selected) && !type.tree ? `<div class="equips">${Array.from({ length: MAX_ITEMS }, (_, i) => {
         const id = selected.items?.[i];
         const dragging = drag?.moved && drag.src?.unit === selected && drag.src.idx === i;
         return `<div class="eq" data-eq="${i}">${id && !dragging ? itemIcon(id) : ''}</div>`;
@@ -3113,9 +3332,8 @@ function synergyIcon(id, tier, label) {
 
 function renderSynergies() {
   $('synergies').innerHTML = synergyStatus().sort((a, b) => b.tier - a.tier || b.count - a.count).map(({ id, count, tier }) => {
-    const { steps = [] } = SYNERGIES[id];
-    const next = steps.find(step => step > count) ?? steps.at(-1);
-    return synergyIcon(id, tier, next ? `${count}/${next}` : count);   // 門檻還沒訂：只顯示角色數
+    const { steps } = SYNERGIES[id];
+    return synergyIcon(id, tier, `${count}/${steps.find(step => step > count) ?? steps.at(-1)}`);
   }).join('');
   // 排到裝備欄上方就換到旁邊一欄，不能蓋住裝備格
   const box = $('synergies');
@@ -3150,15 +3368,18 @@ function warnItems() {
 function renderSynPop() {
   $('synPop').hidden = !openSyn;
   if (!openSyn) return;
-  const { name, steps = [] } = SYNERGIES[openSyn];
+  const { name, steps, text, byStar } = SYNERGIES[openSyn];
   const status = synergyStatus().find(s => s.id === openSyn) ?? { count: 0, tier: 0 };
   const roster = CARDS.filter(card => TYPES[card.type].synergies.includes(openSyn)).sort((a, b) => a.quality - b.quality);   // 同羈絆的角色，品質由低到高
-  $('synPop').innerHTML = `<div class="title">${synergyIcon(openSyn, status.tier)}<span>${name}</span><span style="color:#aaa;font-size:.3rem">${status.count} 個角色</span></div>` +
-    (steps.length ? steps.map((step, i) => `<div class="tier${status.tier > i ? ' on' : ''}"><b>(${step})</b> 效果之後加入</div>`).join('') : '<div class="tier">門檻與效果之後加入</div>') +
+  const extra = { '討伐隊': `報酬：${bounty}/${BOUNTY[bountyDone]?.[0] ?? BOUNTY.at(-1)[0]}`, '世界秩序': `已獲得物攻 +${worldBonus}　魔攻 +${worldBonus}` }[openSyn];
+  $('synPop').innerHTML = `<div class="title">${synergyIcon(openSyn, status.tier)}<span>${name}</span><span style="color:#aaa;font-size:.3rem">${status.count}${byStar ? ' 星' : ' 個角色'}</span></div>` +
+    steps.map((step, i) => `<div class="tier${status.tier > i ? ' on' : ''}"><b>(${step}${byStar ? '星' : ''})</b> ${text[i]}</div>`).join('') +
+    (extra ? `<div class="extra">${extra}</div>` : '') +
     `<div class="roster">${roster.map(card => `<div class="rc" title="${TYPES[card.type].name}" style="border-color:${QUALITIES[card.quality].color}"><svg viewBox="-36 -30 72 72">${unitShape(card, 0)}</svg></div>`).join('')}</div>`;
 }
 
 function render() {
+  syncTrees();
   countText.textContent = `${boardCount()}/${level}`;
   slotViews.forEach((view, i) => {
     const unit = drag?.moved && drag.kind === 'unit' && drag.from === i ? null : units[i];   // 拖曳中原位置的角色不顯示，只留手上的
@@ -3193,7 +3414,7 @@ function render() {
   $('refresh').disabled = gold < refreshCost();
   $('levelUp').innerHTML = maxed ? '已滿級' : `提升等級<br>${COIN}${expCost()}`;
   $('levelUp').disabled = maxed || gold < expCost();
-  const noFighter = !units.slice(0, BOARD_SIZE).some(Boolean);
+  const noFighter = !boardCount();
   $('battle').innerHTML = `<b>⚔</b>${inBattle ? '戰鬥中' : '開始戰鬥'}<i class="${streak > 0 ? 'win' : streak < 0 ? 'lose' : ''}">${Math.abs(streak)}</i>`;
   $('battle').disabled = inBattle || noFighter || !!gameOver;     // 開始後無法自行結束，要等分出勝負
   $('hint').textContent = emptyBenchSlot() < 0 ? '備戰區已滿' : noFighter ? '場上沒有角色' : '';
@@ -3338,7 +3559,7 @@ addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > DRAG_DISTANCE) {
     drag.moved = true;
     drag.ghost.style.display = '';
-    if (drag.kind === 'unit') {
+    if (drag.kind === 'unit' && !drag.unit.tree) {     // 大樹不能賣
       $('trash').querySelector('.price').innerHTML = `${COIN}${SELL_PRICES[drag.unit.card.quality][drag.unit.star - 1]}`;
       $('trash').hidden = false;
     }
@@ -3405,7 +3626,7 @@ function unitHit(el) {
     return f.side === 'ally' && !f.dead && !f.summon ? { unit: f.unit, el: f.view, key: `f${fighterEl.dataset.fighter}` } : null;
   }
   const to = slotAt(el);
-  return to !== null && !locked(to) && units[to] ? { unit: units[to], el: slotViews[to], key: `u${to}` } : null;
+  return to !== null && !locked(to) && units[to] && !units[to].tree ? { unit: units[to], el: slotViews[to], key: `u${to}` } : null;
 }
 
 // 戰鬥中替角色換裝備：數值（含百分比）馬上加到戰鬥數值上；戰鬥開始後才裝上的裝備，戰鬥開始時和需要符合條件的效果不會觸發（見 activeCount）
@@ -3646,13 +3867,15 @@ function endDrag(e) {
   const to = slotAt(document.elementFromPoint(e.clientX, e.clientY));
   if (!cancelled && units[from] === unit && !locked(from)) {
     if (onTrash) {
-      if ((unit.items?.length ?? 0) > freeInventory()) warnItems();   // 裝備欄放不下身上的裝備，不能賣
+      if (unit.tree) { /* 大樹不能賣 */ }
+      else if ((unit.items?.length ?? 0) > freeInventory()) warnItems();   // 裝備欄放不下身上的裝備，不能賣
       else {
         sell(from);
         return;
       }
     } else if (to !== null && !locked(to)) {
-      if (from >= BOARD_SIZE && to < BOARD_SIZE && !units[to] && boardCount() >= level) warnFull();   // 場上人數已滿，不能再放
+      if ((unit.tree || units[to]?.tree) && Math.max(from, to) >= BOARD_SIZE) { /* 大樹只能和場上的格子換位置，不能進備戰區 */ }
+      else if (from >= BOARD_SIZE && to < BOARD_SIZE && !units[to] && boardCount() >= level) warnFull();   // 場上人數已滿，不能再放
       else [units[from], units[to]] = [units[to], units[from]];
     }
   }
