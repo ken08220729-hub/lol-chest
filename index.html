@@ -1,0 +1,3931 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>戰棋對決</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* 1rem = 螢幕高度的 10%（螢幕太窄時以寬度的一半為準），所有尺寸都跟著縮放 */
+  html { font-size: min(10dvh, 5vw); }
+  body {
+    height: 100dvh;
+    padding: .15rem;
+    overflow: hidden;
+    background: #808080;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .15rem;
+    font-family: sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+
+  /* 場地與備戰區：置中，寬度依高度與剩餘空間取較小者 */
+  #stage {
+    --bw: min(100%, calc((100dvh - .7rem) / .96));
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .1rem;
+    padding-right: 1.6rem;      /* 右下角留給拖曳時出現的垃圾桶 */
+  }
+  #board, #bench, #timer { width: var(--bw); }
+  /* 時間條：戰鬥前等待、戰鬥、加時賽、戰鬥結束等待，每個階段從滿倒數到空 */
+  #timer { position: relative; height: .16rem; flex: none; }
+  #timer .track { height: 100%; border-radius: .08rem; background: rgba(0, 0, 0, .35); overflow: hidden; }
+  #timer i { display: block; height: 100%; width: 100%; border-radius: .08rem; background: #2f9bff; }
+  #timer b { position: absolute; left: calc(100% + .03rem); top: 50%; transform: translateY(-50%); color: #fff; font-size: .2rem; line-height: 1; white-space: nowrap; }
+  #board { overflow: visible; }   /* 最下排角色下方的裝備會超出場地底線，不能被裁掉 */
+  polygon { stroke-width: 3; }
+  .enemy { fill: #a98c8c; stroke: #7a4a4a; }
+  .ally  { fill: #8c97a9; stroke: #45597a; }
+  #board g { pointer-events: none; }
+  #board .unit { pointer-events: auto; }
+  #bench { display: grid; grid-template-columns: repeat(9, 1fr); gap: .06rem; }
+  .slot { position: relative; aspect-ratio: 1; background: #8c97a9; border: 2px solid #45597a; }
+  .slot > svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+  .slot .eqs { position: absolute; left: 0; right: 0; bottom: 1px; display: flex; justify-content: center; gap: 1px; pointer-events: none; }
+  .slot .eqs svg { width: 31%; height: auto; aspect-ratio: 1; }
+
+  /* 左下角的商店區 */
+  #left { width: 9.1rem; min-height: 0; display: flex; flex-direction: column; gap: .15rem; }
+  #panel { margin-top: auto; display: flex; flex-direction: column; gap: .08rem; }
+
+  /* 角色詳細面板：點擊角色時顯示在左上方 */
+  #top { position: relative; z-index: 3; display: flex; align-items: flex-start; gap: .1rem; min-height: 0; }   /* 在最上層，內容太高時蓋在裝備區上面 */
+  #detail { flex: 1; min-width: 0; padding: .1rem; border-radius: .1rem; background: #535353; color: #fff; }
+
+  /* 羈絆：六角形圖示，達成條件的會亮起 */
+  #synergies { flex: none; display: grid; grid-auto-flow: column; gap: .02rem .04rem; align-content: start; }   /* 每欄幾個由 renderSynergies 依裝備欄上方的空間決定 */
+  .syn { display: flex; flex-direction: column; align-items: center; color: #999; font-size: .17rem; font-weight: bold; line-height: 1.1; cursor: pointer; }
+  .syn svg { display: block; width: .56rem; height: .63rem; }
+  .hexf { fill: #2c2c2c; stroke: #777; stroke-width: 3; }
+  .syn:not(.on) svg { opacity: .5; filter: grayscale(1); }
+  .syn.on { color: #ffd21f; }
+  .syn.on .hexf { fill: #3b3320; stroke: #ffd21f; }
+  .syn.on svg { filter: drop-shadow(0 0 .04rem #ffd21f); }
+  #detail .head .syns { flex-basis: 100%; display: flex; gap: .2rem; }
+  #detail .head .syn { flex-direction: row; gap: .06rem; font-size: .26rem; }
+  #detail .head .syn svg { width: .5rem; height: .56rem; }
+  #detail .head .syn span { padding: 0; color: inherit; }
+
+  /* 點擊羈絆顯示的效果說明 */
+  #synPop { flex: 1; min-width: 0; padding: .1rem; border-radius: .1rem; background: #535353; color: #fff; font-size: .26rem; line-height: 1.35; }
+  #synPop[hidden] { display: none; }
+  #synPop .title { display: flex; align-items: center; gap: .15rem; margin-bottom: .06rem; font-size: .42rem; font-weight: bold; }
+  #synPop .title .syn { font-size: .24rem; }
+  #synPop .title .syn svg { width: .7rem; height: .8rem; }
+  #synPop .tier { color: #888; }
+  #synPop .tier.on { color: #ffd21f; }
+  #synPop .tier b { color: inherit; }
+  #synPop .extra { margin-top: .08rem; color: #8fd4ff; }
+  #synPop .roster { display: grid; grid-template-columns: repeat(5, .62rem); gap: .08rem; margin-top: .1rem; }
+  #synPop .rc { box-sizing: border-box; width: .62rem; height: .62rem; padding: .03rem; border: .04rem solid; border-radius: .08rem; background: rgba(0, 0, 0, .35); }
+  #synPop .rc svg { display: block; width: 100%; height: 100%; }
+  #detail[hidden] { display: none; }
+  #detail .head { display: flex; flex-wrap: wrap; align-items: center; gap: .06rem .12rem; }
+  #detail .head svg { width: .9rem; height: .9rem; flex: none; }
+  #detail .head b { font-size: .42rem; white-space: nowrap; }
+  #detail .head span { padding: .02rem .1rem; border-radius: .06rem; color: #111; font-size: .26rem; font-weight: bold; white-space: nowrap; }
+  #detail .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .08rem .04rem; margin: .1rem 0; }
+  #detail .bar { position: relative; display: flex; align-items: center; height: .36rem; margin-top: .08rem; border-radius: .08rem; background: rgba(0, 0, 0, .45); overflow: hidden; }
+  #detail .bar > i { position: absolute; top: 0; bottom: 0; left: 0; }
+  #detail .bar > svg { position: relative; flex: none; width: .3rem; height: .3rem; margin-left: .05rem; }
+  #detail .bar > b, #detail .bar > span { position: relative; font-size: .24rem; font-weight: bold; line-height: 1; text-shadow: 0 0 .04rem #000, 0 0 .04rem #000; }
+  #detail .bar > b { flex: 1; text-align: center; }
+  #detail .bar > span { display: flex; align-items: center; gap: .02rem; margin-right: .08rem; }
+  #detail .bar > span svg { width: .26rem; height: .26rem; flex: none; }
+  #detail .grid div.up { color: #4ade5f; }
+  #detail .grid div { display: flex; align-items: center; gap: .06rem; font-size: .3rem; font-weight: bold; white-space: nowrap; }
+  .si { width: .4rem; height: .4rem; flex: none; }
+  #detail hr { margin: .08rem .25rem; border: 0; border-top: 2px solid rgba(255, 255, 255, .35); }
+  #detail .job { font-size: .24rem; line-height: 1.3; color: #bbb; margin: .04rem 0; }
+  #detail .job b { color: #ffd21f; }
+  #detail .skill { font-size: .26rem; line-height: 1.4; }
+  #detail .formula { margin-top: .08rem; color: #aaa; font-size: .23rem; line-height: 1.4; }
+  #detail .formula div { display: flex; justify-content: space-between; gap: .1rem; white-space: nowrap; }
+  #detail .formula .now { color: #fff; font-weight: bold; }
+  /* 裝備欄與角色身上的裝備格 */
+  #inventory { display: grid; grid-template-columns: repeat(10, 1fr); gap: .05rem; }
+  .inv, .eq { aspect-ratio: 1; box-sizing: border-box; border: 2px solid #666; border-radius: .06rem; background: rgba(0, 0, 0, .35); }
+  .inv svg, .eq svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+  .inv { position: relative; }
+  .inv .cnt { position: absolute; top: .01rem; right: .01rem; min-width: .26rem; height: .26rem; padding: 0 .04rem; box-sizing: border-box; border-radius: .13rem; background: #222; border: 1px solid #aaa; color: #fff; font: bold .2rem/.24rem sans-serif; font-style: normal; text-align: center; pointer-events: none; }
+  #inventory.full .inv { border-color: #ff3b3b; }
+  #detail .head .equips { display: flex; gap: .06rem; margin-left: auto; }
+  #detail .head .eq { width: .62rem; height: .62rem; }
+  #detail .head .eq svg { width: 100%; height: 100%; }
+  /* 拖著裝備停在另一件裝備上時，跳出合成後的裝備 */
+  #combo, #itemInfo, #itemSub, #goldInfo, #augInfo { position: fixed; z-index: 4; padding: .1rem .16rem .14rem; border: 2px solid #777; border-radius: .1rem; background: rgba(30, 30, 30, .96);
+    color: #fff; font-size: .24rem; line-height: 1.25; width: max-content; max-width: min(7.6rem, calc(100vw - 8px)); overflow: hidden; pointer-events: none; }
+  #combo[hidden], #itemInfo[hidden], #itemSub[hidden], #goldInfo[hidden], #augInfo[hidden] { display: none; }
+  #combo.ready { border-color: #ffd21f; }
+  .iname { display: flex; align-items: center; gap: .1rem; }
+  .iname .eq { width: .6rem; height: .6rem; flex: none; }
+  .iname b { font-size: .3rem; }
+  .iname .unique { margin-left: .1rem; color: #ff9a2e; font-size: .22rem; }
+  .iname .sub { display: flex; align-items: center; gap: .04rem; color: #aaa; font-size: .2rem; }
+  .iname .sub svg { width: .26rem; height: .26rem; }
+  #combo hr, #itemInfo hr, #itemSub hr, #goldInfo hr, #augInfo hr, #modal hr { margin: .08rem .1rem; border: 0; border-top: 2px solid rgba(255, 255, 255, .3); }   /* 名稱／屬性／效果之間的線，不碰到邊緣 */
+  #combo .stat, #itemInfo .stat, #itemSub .stat, #modal .stat { display: flex; flex-wrap: wrap; gap: .04rem .16rem; color: #ffd21f; font-size: .28rem; }
+  /* 點金幣：下回合利息說明 */
+  #goldInfo { font-size: .24rem; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+  #goldInfo b { color: #ffd21f; }
+  #goldInfo .row { display: flex; justify-content: space-between; gap: .3rem; color: #aaa; }
+  #goldInfo .row.on { color: #ffd21f; }
+  #goldInfo .head { color: #fff; }
+  /* 基礎裝說明下方的合成列表：+ 另一個基礎裝 = 高級裝，可點擊查看高級裝 */
+  .rcps { display: grid; grid-template-columns: auto auto; gap: .02rem .16rem; }
+  .rcp { display: flex; align-items: center; gap: .05rem; padding: .02rem .06rem; border: 2px solid transparent; border-radius: .06rem; color: #ddd; font-size: .22rem; white-space: nowrap; pointer-events: auto; }
+  .rcp.on { border-color: #ffd21f; }
+  .rcp .eq { width: .34rem; height: .34rem; flex: none; }
+  .st { display: inline-flex; align-items: center; gap: .04rem; }
+  .st .si { width: .34rem; height: .34rem; }
+  #combo .tip { margin-top: .04rem; color: #4ade5f; }
+  #combo .bar { position: absolute; left: 0; bottom: 0; width: 100%; height: .06rem; background: #ffd21f; transform-origin: left; animation: comboFill 1s linear forwards; }
+  @keyframes comboFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  #hint { height: .34rem; overflow: hidden; color: #fff; font-size: .26rem; white-space: nowrap; }
+  #stats { display: flex; align-items: center; gap: .08rem; }
+  .pill {
+    padding: .04rem .1rem;
+    border-radius: .06rem;
+    background: #333;
+    color: #fff;
+    font-size: .26rem;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  #level { flex: none; width: 1.9rem; text-align: center; }   /* 固定寬度，不隨經驗數字伸縮 */
+  #gold { color: #ffd21f; }
+  .coin { display: inline-block; width: 1.1em; height: 1.1em; margin-right: .1em; vertical-align: -.2em; }
+  #odds {
+    flex: 1;
+    display: flex;
+    justify-content: space-around;
+    font-size: .26rem;
+    font-weight: bold;
+    text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  }
+  #odds span { display: flex; flex-direction: column; align-items: center; }
+  #odds i { width: .24rem; height: .24rem; border: 2px solid #000; border-radius: 50%; }
+
+  #shopRow { display: flex; gap: .08rem; height: 1.9rem; }
+  button {
+    border: 2px solid #333;
+    border-radius: .06rem;
+    background: #d0d0d0;
+    color: #222;
+    font: bold .26rem/1.15 sans-serif;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  #battle {
+    flex: none;
+    width: 1.9rem;
+    border: .04rem solid #222;
+    border-radius: 50%;
+    background: #d9482b;
+    color: #fff;
+  }
+  #battle b { display: block; font-size: .6rem; line-height: 1; }
+  #battle { position: relative; }
+  #battle i {
+    position: absolute; top: .02rem; right: .02rem;
+    width: .42rem; height: .42rem; border-radius: 50%;
+    border: .03rem solid #222; background: #888; color: #fff;
+    font: bold .26rem/.36rem sans-serif; font-style: normal; text-align: center;
+  }
+  #battle i.win { background: #e03030; }
+  #battle i.lose { background: #2f7bff; }
+  #actions { flex: none; width: 1.4rem; display: flex; flex-direction: column; gap: .08rem; }
+  #actions button { flex: 1; min-height: 0; padding: 0; }
+  #shop { flex: 1; min-width: 0; display: flex; gap: .08rem; }
+  .card {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    border-width: max(2px, .035rem);
+    border-color: #8a8a8a;
+    box-shadow: 0 0 0 max(.5px, .009rem) #8a8a8a, inset 0 0 0 max(2px, .035rem) var(--q, transparent);   /* 內框是角色品質色； 瀏覽器會把邊框粗細捨去成整數，多出的 25% 用外擴的陰影補上，合起來是原本的 1.25 倍 */
+    background: #555;
+  }
+  .card em {
+    position: absolute;
+    top: .02rem;
+    right: .04rem;
+    color: #ffd21f;
+    font: bold .26rem/1.15 sans-serif;
+    text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  }
+  .card:empty { border-color: #333; box-shadow: none; }       /* 沒有角色的空格維持原本的深色框 */
+  .card > svg { flex: 1; min-height: 0; width: 100%; }
+  /* 場上或備戰區已有的角色：一道 75% 透明的光從左上掃到右下，重複 */
+  .shine { position: absolute; inset: 0; overflow: hidden; border-radius: .04rem; pointer-events: none; }
+  .shine::after { content: ''; position: absolute; inset: -50%; background: linear-gradient(135deg, transparent 38%, rgba(255, 255, 255, .25) 44% 56%, transparent 62%); animation: shineSweep 2.4s ease-in-out infinite; }
+  @keyframes shineSweep { 0% { transform: translate(-40%, -40%); } 55%, 100% { transform: translate(40%, 40%); } }
+  /* 買了能升星：框線上兩條線順時針繞圈，右上角顯示星星（可超出框）；二星白線、三星黃線 */
+  @property --a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+  .ring { --line: #fff; position: absolute; inset: calc(-1 * (max(2px, .035rem) + max(.5px, .009rem)));   /* 貼著變粗的外框最外側，繞圈線條粗細不變 */
+    padding: max(2px, .035rem); border-radius: .06rem; pointer-events: none;
+    background: conic-gradient(from var(--a), var(--line) 0 10%, transparent 10% 50%, var(--line) 50% 60%, transparent 60% 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+    animation: ringSpin 2.4s linear infinite; }
+  .ring.gold { --line: #ffd21f; }
+  @keyframes ringSpin { to { --a: 360deg; } }
+  .stars { position: absolute; top: -.27rem; right: -.06rem; color: #ffd21f; font: bold .28rem/1 sans-serif; letter-spacing: -.02rem; pointer-events: none;
+    text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
+
+  #ghost { position: fixed; z-index: 4; width: 56px; height: 56px; transform: translate(-50%, -50%); pointer-events: none; }
+
+  /* 拖曳角色時右下角出現的垃圾桶，拖到上面會出現黃色邊框 */
+  #trash { position: fixed; z-index: 3; right: .1rem; bottom: .1rem; width: 1.4rem; height: 1.4rem; box-sizing: border-box; padding: .1rem;
+    border: 3px solid #666; border-radius: .12rem; background: rgba(0, 0, 0, .55); pointer-events: none; }
+  #trash[hidden] { display: none; }
+  #trash.hot { border-color: #ffd21f; }
+  #trash { display: flex; flex-direction: column; align-items: center; }
+  #trash .price { flex: none; color: #ffd21f; font-size: .3rem; font-weight: bold; line-height: 1; white-space: nowrap; }
+  #trash > svg { display: block; flex: 1; min-height: 0; width: 100%; }
+
+
+  /* 右側：階段回合、玩家生命、已擁有的增幅裝置 */
+  #hud { position: fixed; z-index: 2; top: .1rem; right: .1rem; width: 1.4rem; display: flex; flex-direction: column; gap: .06rem; color: #fff; }
+  #fs { position: fixed; z-index: 9; top: .1rem; right: .1rem; width: .5rem; height: .5rem; padding: .08rem; border: 0; border-radius: .06rem; background: #333; color: #fff; }   /* 選擇賽季的畫面：在右上角 */
+  body.playing #fs { right: 1.6rem; z-index: 3; }   /* 進入遊戲後：在回合資訊的左邊 */
+  #fs svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #fs .out, #fs.on .in { display: none; }
+  #fs.on .out { display: block; }
+  #hud .round { padding: .02rem .06rem; border-radius: .06rem; background: #333; font-size: .34rem; font-weight: bold; text-align: center; }
+  #hud .round small { display: block; color: #bbb; font-size: .2rem; font-weight: normal; }
+  #hud .life { display: flex; align-items: center; justify-content: center; gap: .04rem; padding: .02rem .06rem; border-radius: .06rem; background: #333; font-size: .3rem; font-weight: bold; }
+  #hud .life .si { width: .34rem; height: .34rem; }
+  #augList { display: flex; flex-direction: column; gap: .05rem; }
+  .augTag { padding: .02rem .04rem; border: 2px solid var(--c); border-radius: .06rem; background: rgba(0, 0, 0, .45); color: var(--c); font-size: .2rem; font-weight: bold; line-height: 1.15; text-align: center; cursor: pointer; }
+
+  /* 獎勵球：從敵人身上彈出，或從場外彈入 */
+  #board .orb, #board .orb g { pointer-events: auto; cursor: pointer; }
+  .orb text { font: bold 34px sans-serif; fill: #fff; stroke: #111; stroke-width: 5px; paint-order: stroke; pointer-events: none; }
+  .orbX { animation: orbX .8s linear both; }
+  .orbPop { animation: orbPop .8s both; }
+  .orbFall { animation: orbFall .9s both; }
+  @keyframes orbX { from { transform: translateX(var(--dx)); } to { transform: translateX(0); } }
+  @keyframes orbPop {
+    0% { transform: translateY(var(--dy)); animation-timing-function: ease-out; }
+    40% { transform: translateY(var(--apex)); animation-timing-function: ease-in; }
+    75% { transform: translateY(0); animation-timing-function: ease-out; }
+    87% { transform: translateY(-14px); animation-timing-function: ease-in; }
+    100% { transform: translateY(0); }
+  }
+  @keyframes orbFall {
+    0% { transform: translateY(var(--dy)); animation-timing-function: ease-in; }
+    70% { transform: translateY(0); animation-timing-function: ease-out; }
+    85% { transform: translateY(-16px); animation-timing-function: ease-in; }
+    100% { transform: translateY(0); }
+  }
+
+  /* 彈出視窗：選增幅裝置、擲骰子、券、說明 */
+  #modal { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .6); }
+  #modal[hidden] { display: none; }
+  #modal .box { max-width: 96vw; padding: .2rem .25rem; border: 2px solid #777; border-radius: .14rem; background: #3a3a3a; color: #fff; text-align: center; }
+  #modal h2 { margin-bottom: .12rem; font-size: .4rem; }
+  #modal .row { display: flex; justify-content: center; flex-wrap: wrap; gap: .15rem; }
+  #modal .pick { cursor: pointer; }
+  #modal .pick { width: 4.2rem; min-height: 2.6rem; padding: .1rem; display: flex; flex-direction: column; gap: .08rem; align-items: center; border: 3px solid var(--c); border-radius: .1rem; background: #2a2a2a; color: #fff; font-weight: normal; }
+  .rbt, #modal .pick.rb > b { background: var(--rainbow); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .augTag.rb { border: 2px solid transparent; }
+  #modal .pick.rb { border: 3px solid transparent; }
+  .augTag.rb, #modal .pick.rb { background: linear-gradient(#262626, #262626) padding-box, var(--rainbow) border-box; background-origin: border-box; }
+  #modal .pick > b { color: var(--c); font-size: .34rem; }
+  #modal .pick span { font-size: .24rem; line-height: 1.3; }
+  #modal .pick.item { width: min(3.9rem, 22vw); min-height: 0; align-items: stretch; font-size: .22rem; line-height: 1.25; text-align: left; cursor: pointer; }
+  #modal .text { max-width: 8rem; margin: 0 auto .12rem; font-size: .28rem; line-height: 1.4; }
+  /* 擲骰子動畫：直接在畫面中間，沒有視窗和背景，不擋操作 */
+  #diceLayer { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; perspective: 14rem; pointer-events: none; }
+  #diceLayer[hidden] { display: none; }
+  .cube { width: 1.4rem; height: 1.4rem; position: relative; transform-style: preserve-3d; transition: transform 1s cubic-bezier(.2, .7, .3, 1); }
+  .face { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: .17rem; box-sizing: border-box; background: #f4f4f4; border-radius: .16rem; box-shadow: inset 0 0 .12rem rgba(0, 0, 0, .35); }
+  .face i.on { margin: auto; width: .24rem; height: .24rem; border-radius: 50%; background: #222; }
+  /* 點右方增幅裝置：說明直接顯示在標籤旁邊 */
+  #augInfo b { font-size: .3rem; }
+  #augInfo .dice { display: flex; gap: .1rem; margin-bottom: .06rem; }
+  #augInfo .dice i { width: .5rem; height: .5rem; border-radius: .08rem; background: #fff; color: #222; font: bold .36rem/.5rem sans-serif; font-style: normal; text-align: center; }
+  #modal button.ok { margin-top: .12rem; padding: .06rem .4rem; }
+
+  /* 主畫面：選擇賽季 */
+  #menu { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; background: #808080; color: #fff; }
+  #menu[hidden] { display: none; }
+  #menu h1 { margin: 0; font-size: .9rem; text-shadow: 0 0 .08rem #000; }
+  #menu .cells { display: flex; gap: .2rem; }
+  #menu .cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; width: 2.4rem; height: 3.2rem; padding: .1rem; border: .05rem solid #222; border-radius: .14rem; background: #4a5f86; color: #fff; }
+  #menu .cell b { font-size: .5rem; }
+  #menu .cell span { font-size: .28rem; }
+  #menu .cell:disabled { background: #555; color: #aaa; opacity: 1; }
+  #menu .cell.on:hover { background: #5a73a0; }
+
+  /* 直向時請玩家轉成橫向 */
+  #rotate {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    background: #333;
+    color: #fff;
+    font-size: 6vw;
+  }
+  @media (orientation: portrait) { #rotate { display: flex; } }
+</style>
+</head>
+<body>
+<div id="left">
+<div id="top">
+<div id="synergies"></div>
+<div id="detail" hidden></div>
+<div id="synPop" hidden></div>
+</div>
+<div id="panel">
+  <div id="inventory"></div>
+  <div id="hint"></div>
+  <div id="stats">
+    <div id="level" class="pill"></div>
+    <div id="gold" class="pill"></div>
+    <div id="odds"></div>
+  </div>
+  <div id="shopRow">
+    <button id="battle"></button>
+    <div id="actions">
+      <button id="refresh"></button>
+      <button id="levelUp"></button>
+    </div>
+    <div id="shop"></div>
+  </div>
+</div>
+</div>
+<div id="combo" hidden></div>
+<div id="itemInfo" hidden></div>
+<div id="itemSub" hidden></div>
+<div id="goldInfo" hidden></div>
+<div id="augInfo" hidden></div>
+<div id="stage">
+  <div id="timer"><div class="track"><i></i></div><b></b></div>
+  <svg id="board" aria-label="戰棋場地"></svg>
+  <div id="bench"></div>
+</div>
+<div id="trash" hidden></div>
+<button id="fs" aria-label="全螢幕"><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/><path class="out" d="M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20"/></svg></button>
+<div id="hud"></div>
+<div id="modal" hidden></div>
+<div id="diceLayer" hidden></div>
+<div id="menu"><h1>戰棋對決</h1><div class="cells" id="seasons"></div></div>
+<div id="rotate">請將螢幕轉為橫向</div>
+
+<script>
+const ROWS = 8;
+const COLS = 8;
+const R = 50;                    // 六邊形中心到頂點的距離
+const W = Math.sqrt(3) * R;      // 六邊形寬度
+const ROW_STEP = R * 1.5;        // 排與排的中心距離
+const GAP = 3;                   // 格子間的縫隙
+
+const BOARD_SIZE = COLS * ROWS / 2;   // 我方場地格數
+const BENCH_SIZE = 9;
+const TOTAL = BOARD_SIZE + BENCH_SIZE;
+const SHOP_SIZE = 5;
+const MAX_STAR = 3;
+
+const START_GOLD = 0;
+const REFRESH_COST = 2;
+const EXP_COST = 4;
+const EXP_GAIN = 4;
+const ROUND_EXP = 2;
+const INTEREST_UNIT = 10;        // 每有 10 金幣，下回合開始多得 1 利息
+const INTEREST_MAX = 5;
+const STREAK_NEED = 3;           // 連勝或連敗到這個場數，下回合開始多得 1 金幣
+const EXP_NEED = [2, 4, 4, 10, 20, 32, 52, 60, 72];   // 1→2 等 到 9→10 等
+const MAX_LEVEL = EXP_NEED.length + 1;
+
+// copies：該品質每一種角色在卡池中的張數
+const QUALITIES = [
+  { name: '普通', color: '#ffffff', copies: 24 },
+  { name: '高級', color: '#4ade5f', copies: 21 },
+  { name: '稀有', color: '#4aa8ff', copies: 18 },
+  { name: '史詩', color: '#c07bff', copies: 14 },
+  { name: '傳奇', color: '#ffd21f', copies: 10 },
+];
+// 各等級商店出現機率（%）：普通、高級、稀有、史詩、傳奇
+const ODDS = [
+  [100,  0,  0,  0,  0],
+  [100,  0,  0,  0,  0],
+  [ 80, 20,  0,  0,  0],
+  [ 60, 30, 10,  0,  0],
+  [ 50, 30, 15,  5,  0],
+  [ 35, 40, 20,  5,  0],
+  [ 25, 30, 33, 10,  2],
+  [ 20, 25, 30, 20,  5],
+  [ 10, 20, 25, 30, 15],
+  [  5, 15, 25, 30, 25],
+];
+// 所有角色共通的基礎體質（百分比數值直接寫成數字，例如 25 = 25%）
+const COMMON_STATS = { manaRegen: 0, magicAtk: 0, physAtk: 0, crit: 25, critDamage: 150, lifesteal: 0, damageUp: 0, damageDown: 0 };
+// 升星時成長 20% 的數值 → 進位到小數第幾位（無條件進位）
+// 升星：2 星 = 1 星基礎值 +10%、3 星 = +30%（不是疊乘）；攻速 2 星 +5%、3 星 +10%
+const STAR_GAIN = [0, 0.10, 0.30];
+const SPEED_STAR_GAIN = [0, 0.05, 0.10];
+const starMul = star => 1 + (STAR_GAIN[star - 1] ?? 0);
+const EFFECT_COLORS = { heal: '#4ade5f', phys: '#ff9a2e', magic: '#c07bff', shield: '#fff', true: '#fff' };
+const BONUSES = {
+  physAtk: { name: '物攻', color: EFFECT_COLORS.phys },
+  magicAtk: { name: '魔攻', color: EFFECT_COLORS.magic },
+  hp: { name: '生命', color: EFFECT_COLORS.heal },
+};
+
+// 賽季：每個賽季有自己的角色與羈絆
+const SEASONS = [{ id: 1, name: '勇者職業' }];
+// 賽季 1 角色：[名稱, 品質, 生命, 攻擊, 物防, 魔防, 攻擊距離, 攻速, 開局魔力, 魔力上限, 羈絆]；技能在 SKILLS
+const SEASON1 = [
+  ['戰士', 0, 350, 21, 12, 12, 1, 0.7, 0, 50, ['勇士', '鬥士']],
+  ['遊俠', 0, 240, 13, 10, 10, 4, 0.8, 0, 20, ['討伐隊', '森林之子', '射手']],
+  ['牧師', 0, 255, 16, 7, 7, 4, 0.5, 0, 75, ['勇士', '支援']],
+  ['魔法師', 0, 210, 17, 7, 7, 4, 0.65, 25, 100, ['勇士', '魔法']],
+  ['刺客', 0, 275, 25, 10, 10, 1, 0.7, 10, 40, ['討伐隊', '暗黑使者', '夜貓子']],
+  ['盾兵', 0, 400, 19, 18, 18, 1, 0.55, 0, 85, ['護衛軍', '坦克']],
+  ['步槍兵', 1, 275, 11, 7, 7, 4, 0.7, 0, 60, ['護衛軍', '射手']],
+  ['間諜', 1, 295, 18, 10, 10, 1, 0.75, 20, 95, ['暗黑使者', '鬥士']],
+  ['騎士', 1, 330, 23, 12, 12, 2, 0.65, 0, 70, ['勇士', '鬥士']],
+  ['馴獸師', 1, 285, 14, 5, 5, 4, 0.8, 40, 120, ['戰寵', '支援']],
+  ['吟唱者', 1, 260, 12, 7, 7, 4, 0.6, 20, 80, ['討伐隊', '魔法']],
+  ['相撲選手', 1, 460, 22, 20, 20, 1, 0.5, 0, 100, ['平行世界', '坦克']],
+  ['狙擊手', 2, 280, 29, 7, 7, 6, 0.5, 30, 90, ['護衛軍', '射手']],
+  ['忍者', 2, 330, 23, 12, 12, 1, 0.75, 0, 40, ['暗黑使者', '夜貓子']],
+  ['盜賊', 2, 350, 21, 10, 10, 1, 0.8, 0, 30, ['討伐隊', '夜貓子']],
+  ['廚師', 2, 300, 18, 8, 8, 3, 0.65, 0, 75, ['平行世界', '支援']],
+  ['魔術師', 2, 320, 16, 10, 10, 4, 0.7, 0, 50, ['平行世界', '魔法']],
+  ['獸人', 2, 475, 28, 20, 20, 1, 0.6, 0, 110, ['森林之子', '坦克']],
+  ['小丑', 3, 410, 22, 15, 15, 2, 0.8, 0, 25, ['護衛軍', '支援']],
+  ['念力者', 3, 340, 20, 7, 7, 4, 0.65, 25, 75, ['討伐隊', '魔法', '射手']],
+  ['拳擊手', 3, 430, 24, 15, 15, 1, 0.7, 20, 40, ['護衛軍', '鬥士']],
+  ['召喚師', 3, 385, 15, 5, 5, 4, 0.8, 70, 120, ['討伐隊', '戰寵']],
+  ['部落勇士', 3, 390, 25, 15, 15, 1, 0.75, 0, 55, ['勇士', '森林之子', '鬥士']],
+  ['黃金騎士', 4, 530, 25, 18, 18, 1, 0.75, 20, 75, ['護衛軍', '鬥士']],
+  ['死靈法師', 4, 495, 21, 6, 6, 4, 0.55, 50, 60, ['勇士', '暗黑使者', '夜貓子', '戰寵']],
+  ['精靈女王', 4, 475, 17, 10, 10, 4, 0.9, 0, 40, ['女王威壓', '森林之子', '射手']],
+  ['時間掌控者', 4, 555, 22, 22, 22, 1, 0.66, 0, 33, ['世界秩序', '平行世界', '坦克']],
+  ['空間制裁者', 4, 333, 33, 11, 11, 11, 0.88, 0, 77, ['世界秩序', '平行世界', '魔法']],
+];
+const TYPES = Object.fromEntries(SEASON1.map(([name, quality, hp, atk, def, mdef, range, speed, startMana, mana, synergies]) =>
+  [name, { name, season: 1, quality, synergies, color: null, startMana, stats: { hp, atk, def, mdef, speed, range, mana } }]));
+// 職業（和羈絆分開，每個角色一個）：效果直接作用在自己身上
+const JOBS = {
+  坦克: '受到普攻獲得 1 魔力，受到技能傷害獲得 5 魔力',
+  戰士: '獲得 5% 吸血',
+  射手: '獲得 10% 攻速',
+  法師: '每秒回魔 +2',
+  刺客: '戰鬥開始的第一秒不會被鎖定',
+};
+for (const [job, names] of Object.entries({
+  戰士: '戰士 騎士 盜賊 小丑 拳擊手 部落勇士 黃金騎士', 射手: '遊俠 步槍兵 狙擊手 精靈女王',
+  法師: '牧師 魔法師 馴獸師 吟唱者 廚師 魔術師 念力者 召喚師 死靈法師 空間制裁者', 刺客: '刺客 間諜 忍者', 坦克: '盾兵 相撲選手 獸人 時間掌控者',
+})) for (const name of names.split(' ')) TYPES[name].job = job;
+// 野怪：不在商店出現，沒有技能也沒有魔力
+TYPES.monster = { name: '怪', color: '#8a6a4a', monster: true, synergies: [], stats: { hp: 100, atk: 8, def: 0, mdef: 0, speed: 0.8, range: 1, mana: 0 } };
+// 召喚物：由技能在戰鬥中召喚，攻速固定 1；戰狼（ghost）沒有血量、不會被鎖定，不顯示血條
+TYPES['戰狼'] = { name: '戰狼', color: '#6f7c8c', summon: true, ghost: true, synergies: [], stats: { hp: 1, atk: 0, def: 0, mdef: 0, speed: 1, range: 1, mana: 0 } };
+TYPES['骷髏'] = { name: '骷髏', color: '#9a9484', summon: true, synergies: [], stats: { hp: 30, atk: 5, def: 0, mdef: 0, speed: 1, range: 1, mana: 0 } };
+// 大樹：森林之子羈絆召喚的單位，放在我方場地、不能放進備戰區；戰鬥中不會移動也不會攻擊
+TYPES['大樹'] = { name: '大樹', color: '#2f6b34', tree: true, synergies: [], stats: { hp: 200, atk: 0, def: 10, mdef: 10, speed: 0, range: 0, mana: 0, crit: 0, critDamage: 0 } };
+const TREE_CARD = { type: '大樹', quality: 0, left: 0 };
+const MONSTER_CARD = { type: 'monster', quality: 0, left: 0 };
+// 卡池：每個角色固定一種品質，是一張獨立的卡，left 為剩餘張數；選了賽季後才建立
+let CARDS = [];
+const buildPool = season => Object.keys(TYPES).filter(type => TYPES[type].season === season)
+  .map(type => ({ type, quality: TYPES[type].quality, left: QUALITIES[TYPES[type].quality].copies }));
+
+// 編號 0~31 是我方場地，32~40 是備戰區
+const units = Array(TOTAL).fill(null);
+let shop = Array(SHOP_SIZE).fill(null);
+let gold = START_GOLD;
+let streak = 0;                  // 連勝為正數、連敗為負數；野怪關不計算
+let level = 1;
+let exp = 0;
+let inBattle = false;
+let drag = null;
+let openItem = null;             // 目前打開說明的裝備：{ id, rect（被點的裝備位置）, sub（從合成列表點開的高級裝） }
+const DRAG_DISTANCE = 8;          // 移動超過這麼多像素才算拖曳
+let openAug = null;              // 打開增幅裝置說明時 { id, rect }：被點的標籤和位置
+let openGold = null;             // 打開利息說明時，被點的金幣位置
+let openSyn = null;              // 目前打開效果說明的羈絆
+let detailHtml = '';              // 詳細面板目前的內容
+let selected = null;             // 目前點選、顯示詳細面板的角色
+
+const $ = id => document.getElementById(id);
+const board = $('board');
+const fightLayer = svgEl('g', {});     // 戰鬥中的角色
+const effectLayer = svgEl('g', {});    // 傷害數字、攻擊線、子彈
+const slotViews = [];            // 每個編號對應的畫面元素
+const cardViews = [];
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const key in attrs) el.setAttribute(key, attrs[key]);
+  return el;
+}
+
+// 角色圖案（中心點為 0,0），外圈顏色代表品質
+function unitShape({ type, quality }, star) {
+  const { name, color, tree } = TYPES[type];
+  if (tree) return `<circle cy="6" r="31" fill="#222"/><circle cy="6" r="26" fill="${color}" stroke="#6b4a24" stroke-width="6"/>` +
+    '<path d="M-5 28V14H5V28Z" fill="#8a5a2b"/><path d="M0 -15L16 6H8L18 20H-18L-8 6H-16Z" fill="#3fae4a" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>';
+  const label = name.slice(0, 2);      // 圓圈裡顯示名稱前兩個字
+  return `<circle cy="6" r="31" fill="#222"/>
+    <circle cy="6" r="26" fill="${color}" stroke="${QUALITIES[quality].color}" stroke-width="6"/>
+    <text y="${label.length > 1 ? 14 : 16}" text-anchor="middle" font-size="${label.length > 1 ? 21 : 28}" font-weight="bold" fill="#fff">${label}</text>
+    ${star ? `<text y="-22" text-anchor="middle" font-size="20" fill="#ffe14d" stroke="#333" stroke-width="3" paint-order="stroke">${'★'.repeat(star)}</text>` : ''}`;
+}
+// 自製金幣圖示：深金外圈、亮金幣面、內圈與高光
+const COIN = `<svg class="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#8a5a00"/><circle cx="12" cy="12" r="9.2" fill="#ffd21f"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="#d99a00" stroke-width="1.6"/><path d="M7.6 9.2A5.6 5.6 0 0 1 12 6.6" fill="none" stroke="#fff6b0" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+// 角色下方顯示身上的裝備（場上用 SVG 小圖示，備戰區用疊在格子下緣的小圖示）
+const itemsSvg = (items = []) => items.map((id, i) =>
+  `<svg x="${(i - (items.length - 1) / 2) * 24 - 11}" y="38" width="22" height="22" viewBox="0 0 24 24">${itemBody(id)}</svg>`).join('');
+const itemsRow = (items = []) => items.length ? `<div class="eqs">${items.map(itemIcon).join('')}</div>` : '';
+const unitIcon = (card, star) => `<svg viewBox="-40 -40 80 80">${unitShape(card, star)}</svg>`;
+
+/* ---------- 體質數值 ---------- */
+const ceilTo = (value, digits = 0) => Math.ceil(+(value * 10 ** digits).toFixed(6)) / 10 ** digits;
+
+// 角色目前的體質：基礎數值，每升一星再成長 20%
+function statsOf({ card, star, items = [], scale = 1 }) {
+  const stats = { ...COMMON_STATS, ...TYPES[card.type].stats };
+  if (scale !== 1) for (const key of ['hp', 'atk', 'def', 'mdef']) stats[key] = ceilTo(stats[key] * scale);   // 野怪、敵方隨階段變強
+  if (star > 1) {
+    for (const key of ['hp', 'atk', 'def', 'mdef']) stats[key] = Math.round(stats[key] * starMul(star));
+    stats.speed = Math.round(stats.speed * (1 + SPEED_STAR_GAIN[star - 1]) * 100) / 100;
+  }
+  // 三星的額外加成：傳說 生命 +2000、魔力每秒恢復 +10；史詩 生命 +750
+  if (star === 3 && card.quality === 4) { stats.hp += 2000; stats.manaRegen += 10; }
+  if (star === 3 && card.quality === 3) stats.hp += 750;
+  // 裝備：點數直接加；攻速、最大生命、魔力上限是百分比
+  const bonus = {};
+  for (const id of items) for (const [key, value] of Object.entries(ITEMS[id].stats)) bonus[key] = (bonus[key] ?? 0) + value;
+  if (hasAug('swordPower')) bonus.speedPct = (bonus.speedPct ?? 0) + 5 * items.reduce((n, id) => n + materialCount(id, 'sword'), 0);
+  if (hasAug('staffPower')) bonus.speedPct = (bonus.speedPct ?? 0) + 5 * items.reduce((n, id) => n + materialCount(id, 'staff'), 0);
+  const job = TYPES[card.type].job;                       // 職業加成
+  if (job === '戰士') bonus.lifesteal = (bonus.lifesteal ?? 0) + 5;
+  if (job === '射手') bonus.speedPct = (bonus.speedPct ?? 0) + 10;
+  if (job === '法師') bonus.manaRegen = (bonus.manaRegen ?? 0) + 2;
+  for (const key in bonus) if (key in stats) stats[key] += bonus[key];
+  if (bonus.speedPct) stats.speed = Math.min(6, Math.round(stats.speed * (1 + bonus.speedPct / 100) * 100) / 100);
+  if (bonus.hpPct) stats.hp = ceilTo(stats.hp * (1 + bonus.hpPct / 100));
+  if (bonus.manaPct) stats.mana = ceilTo(stats.mana * (1 + bonus.manaPct / 100));
+  return stats;
+}
+
+const fmt = n => String(Math.round(n));            // 詳情裡的小數都四捨五入到個位數
+const fmtDec = n => String(+n.toFixed(2));          // 攻速、秒數本來就有小數，照實顯示
+
+// 自製體質圖示（24×24）：黑色描邊 + 彩色填色
+const line = (x1, y1, x2, y2, color, w = 3) =>
+  `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#111" stroke-width="${w + 2}" stroke-linecap="round"/>` +
+  `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
+const shape = (d, fill) => `<path d="${d}" fill="${fill}" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/>`;
+const ring = (r, color, w) =>
+  `<circle cx="12" cy="12" r="${r}" fill="none" stroke="#111" stroke-width="${w + 2}"/>` +
+  `<circle cx="12" cy="12" r="${r}" fill="none" stroke="${color}" stroke-width="${w}"/>`;
+const sword = color => line(7.2, 16.8, 3.8, 20.2, '#8a4b12') + line(6.5, 12.5, 11.5, 17.5, '#ffb020') + line(8, 16, 19.5, 4.5, color);
+const SHIELD = 'M12 2.5L20 5.5V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V5.5Z';
+const DROP = 'M12 2.5C12 2.5 5 10.5 5 15A7 7 0 0 0 19 15C19 10.5 12 2.5 12 2.5Z';
+const SPARKLE ='M12 7L13.2 10.8L17 12L13.2 13.2L12 17L10.8 13.2L7 12L10.8 10.8Z';
+
+// 自製垃圾桶圖示
+const TRASH = `<svg viewBox="0 0 24 24">${shape('M6 8H18L17 21H7Z', '#9aa4b2')}${line(4.5, 6.5, 19.5, 6.5, '#cfd6e0', 2.4)}${line(9.5, 3.8, 14.5, 3.8, '#cfd6e0', 2)}` +
+  `${line(10, 11, 10.4, 18, '#5d6674', 1.4)}${line(14, 11, 13.6, 18, '#5d6674', 1.4)}</svg>`;
+$('trash').innerHTML = `<div class="price"></div>${TRASH}`;
+
+const ICON_BODIES = {
+  hp: shape('M12 21S4 15.8 4 10A4.5 4.5 0 0 1 12 7.2A4.5 4.5 0 0 1 20 10C20 15.8 12 21 12 21Z', '#ff4d5e') + line(7.5, 9, 8.5, 8, '#ffc2c8', 1.6),
+  atk: sword('#e8e8e8'),
+  def: shape(SHIELD, '#f2994a') + line(8, 8, 8, 13, '#ffd9a8', 1.6),
+  mdef: shape(SHIELD, '#b07bff') + shape(SPARKLE, '#fff'),
+  magicAtk: `<circle cx="10.5" cy="13.5" r="7.2" fill="#c07bff" stroke="#111" stroke-width="1.5"/>` +
+    '<path d="M6.5 11.5A4.6 4.6 0 0 1 10 8.6" fill="none" stroke="#f1e0ff" stroke-width="1.8" stroke-linecap="round"/>' +
+    shape('M19 2L20.1 5L23 6L20.1 7L19 10L17.9 7L15 6L17.9 5Z', '#fff'),
+  physAtk: sword('#f2994a') + `<path d="M11 22C18 21.5 22 17 22.5 10" fill="none" stroke="#111" stroke-width="4.4" stroke-linecap="round"/><path d="M11 22C18 21.5 22 17 22.5 10" fill="none" stroke="#f2994a" stroke-width="2.4" stroke-linecap="round"/>`,
+  speed: shape('M13.5 2L5 13.5H11L9.5 22L19 9.5H13Z', '#ffe14d'),
+  crit: ring(7, '#ff5a4d', 2) + line(12, 2, 12, 8, '#ff5a4d', 2) + line(12, 16, 12, 22, '#ff5a4d', 2) +
+        line(2, 12, 8, 12, '#ff5a4d', 2) + line(16, 12, 22, 12, '#ff5a4d', 2) + '<circle cx="12" cy="12" r="1.6" fill="#ff5a4d"/>',
+  critDamage: shape('M22 12L16.8 14L19.07 19.07L14 16.8L12 22L10 16.8L4.93 19.07L7.2 14L2 12L7.2 10L4.93 4.93L10 7.2L12 2L14 7.2L19.07 4.93L16.8 10Z', '#ff7a1a') +
+        '<circle cx="12" cy="12" r="3" fill="#ffe14d"/>',
+  lifesteal: shape(DROP, '#e0243f') + line(8.5, 14, 8.5, 16.5, '#ff9aa8', 1.6),
+  damageUp: line(8, 21, 8, 16.5, '#8a4b12') + line(4, 16, 12, 16, '#ffb020') + line(8, 3.5, 8, 15, '#e8e8e8') +
+            line(18, 19.5, 18, 11, '#ff6b3d', 2.4) + shape('M18 5.5L22 11.5H14Z', '#ff6b3d'),
+  damageDown: shape(SHIELD, '#4ade5f') + line(8, 8, 8, 13, '#c8f7cf', 1.6),
+  range: ring(9, '#5fd6a4', 2) + line(12, 12, 18.5, 5.5, '#5fd6a4', 2) + shape('M21 3L21 9.5L14.5 3Z', '#5fd6a4') + '<circle cx="12" cy="12" r="1.8" fill="#5fd6a4" stroke="#111"/>',
+  mana: shape(DROP, '#3d8bff') + line(8.5, 14, 8.5, 16.5, '#bfe0ff', 1.6),
+  manaRegen: shape(DROP, '#3d8bff') + line(18, 3.5, 18, 9.5, '#7ee08a', 2) + line(15, 6.5, 21, 6.5, '#7ee08a', 2),
+};
+const ICONS = Object.fromEntries(Object.entries(ICON_BODIES)
+  .map(([key, body]) => [key, `<svg class="si" viewBox="0 0 24 24">${body}</svg>`]));
+
+// 面板顯示順序：[數值, 名稱, 單位]
+const STAT_ROWS = [
+  ['atk', '攻擊'], ['def', '物防'], ['mdef', '魔防'], ['physAtk', '物攻'],
+  ['magicAtk', '魔攻'], ['speed', '攻速'], ['crit', '暴擊率', '%'], ['critDamage', '暴擊傷害', '%'],
+  ['lifesteal', '吸血', '%'], ['damageUp', '增傷', '%'], ['damageDown', '減傷', '%'], ['range', '攻擊距離'],
+];   // 生命、魔力改用條顯示
+
+/* ---------- 裝備 ---------- */
+const MAX_ITEMS = 3;             // 一個角色最多裝備幾件
+const INVENTORY_SIZE = 10;       // 裝備欄格數
+const COMBINE_HOVER = 1;         // 在裝備欄裡拖著裝備停在另一件裝備上，要停這麼多秒才能合成
+const ASSIST_TIME = 5;           // 對敵人造成傷害後這麼多秒內，敵人被擊殺算助攻
+
+// 基礎裝備：stats 是裝備加的體質（speedPct、hpPct、manaPct 為百分比；其他是點數，百分比體質直接寫數字）
+const ITEMS = {
+  shield: { name: '盾牌', stats: { def: 10 } },
+  cloak: { name: '披風', stats: { mdef: 10 } },
+  sword: { name: '劍', stats: { physAtk: 10 } },
+  staff: { name: '法杖', stats: { magicAtk: 10 } },
+  scope: { name: '瞄準鏡', stats: { crit: 10 } },
+  bow: { name: '弓箭', stats: { speedPct: 10 } },
+  lifegem: { name: '生命寶石', stats: { hp: 100 } },
+  managem: { name: '魔力寶石', stats: { manaRegen: 1 } },
+};
+const BASIC_IDS = Object.keys(ITEMS);
+const inventory = Array(INVENTORY_SIZE).fill(null);   // 裝備欄
+
+// 高級裝備：[編號, 名稱, 合成材料 A, 材料 B, 體質, 效果說明, 是否唯一]
+const ADVANCED_ITEMS = [
+  ['metalArmor', '金屬裝甲', 'shield', 'shield', { def: 40 }, ['受到的物理傷害 -15%']],
+  ['heavyArmor', '重裝甲', 'shield', 'cloak', { hp: 100, def: 15, mdef: 15 }, ['每有一個以自身為目標的敵人，物防 +10、魔防 +10']],
+  ['warriorSet', '戰士套裝', 'shield', 'sword', { def: 10, physAtk: 10, lifesteal: 10 }, ['生命首次低於 50% 時，獲得 20% 最大生命的護盾']],
+  ['magicShield', '魔法之盾', 'shield', 'staff', { hp: 100, def: 10, magicAtk: 10 }, ['每 3 秒，魔攻 +10']],
+  ['spikeArmor', '尖刺甲', 'shield', 'scope', { hp: 100, def: 10, crit: 10 }, ['受到攻擊時，對一格內的敵人造成 25 點傷害']],
+  ['lightSet', '輕盈套裝', 'shield', 'bow', { def: 10, speedPct: 10 }, ['鎖定目標時，4 秒內攻速 +50%', '鎖定新目標時，快速移動並重置攻速']],
+  ['lifeShield', '生命護盾', 'shield', 'lifegem', { hp: 250, def: 10 }, ['戰鬥開始時，獲得 15% 最大生命的護盾', '護盾消失時，暈眩兩格內的敵人 1 秒']],
+  ['manaShield', '魔力護盾', 'shield', 'managem', { def: 10, manaRegen: 1, damageDown: 5 }, ['受到傷害時，獲得 1 點魔力']],
+  ['nightCloak', '暗夜斗篷', 'cloak', 'cloak', { mdef: 40 }, ['受到的魔法傷害 -15%']],
+  ['braveSet', '勇者套裝', 'cloak', 'sword', { physAtk: 10, mdef: 10 }, ['擊殺或助攻時，恢復 10% 最大生命並物攻 +10']],
+  ['magicHat', '魔法帽', 'cloak', 'staff', { magicAtk: 10, mdef: 10 }, ['普攻獲得 5 點魔力']],
+  ['wolfClaw', '狼爪', 'cloak', 'scope', { mdef: 10, crit: 10, speedPct: 10 }, ['暴擊時，物攻 +1']],
+  ['ghillie', '吉利服', 'cloak', 'bow', { mdef: 10, speedPct: 10, physAtk: 10 }, ['生命首次低於 60% 時，進入無敵且無法指定狀態，持續 2 秒'], true],
+  ['treeArmor', '樹甲', 'cloak', 'lifegem', { mdef: 10, hp: 150 }, ['每 1.5 秒，恢復 2% 最大生命']],
+  ['energyCloak', '能量披風', 'cloak', 'managem', { mdef: 10, manaRegen: 1 }, ['召喚一台無人機，每次釋放技能再獲得一台', '無人機每 0.5 秒攻擊裝備者的目標，造成 5 點魔法傷害；裝備者死亡後消失']],
+  ['greatSword', '巨劍', 'sword', 'sword', { physAtk: 30, damageUp: 10 }, ['擊殺目標時，增傷 +10%']],
+  ['omni', '全能者', 'sword', 'staff', { physAtk: 10, magicAtk: 10, lifesteal: 5 }, ['溢出的恢復，對目標造成等量的真傷']],
+  ['hammer', '重錘', 'sword', 'scope', { physAtk: 15, crit: 15 }, ['技能可以暴擊']],
+  ['katana', '武士刀', 'sword', 'bow', { physAtk: 10, speedPct: 10 }, ['每次普攻，攻速 +4%']],
+  ['lifeSword', '生命之劍', 'sword', 'lifegem', { hp: 100, physAtk: 10 }, ['普攻時恢復 8 點生命，生命低於 50% 時效果翻倍']],
+  ['energySword', '能量之劍', 'sword', 'managem', { physAtk: 10, manaRegen: 1, manaPct: -10 }, ['魔力上限-10%']],
+  ['energyOrb', '能量之球', 'staff', 'staff', { magicAtk: 30, damageUp: 10 }, ['擊殺目標時，增傷 +10%']],
+  ['atomWand', '原子魔杖', 'staff', 'scope', { magicAtk: 15, crit: 15 }, ['技能可以暴擊']],
+  ['energyCannon', '能量炮', 'staff', 'bow', { magicAtk: 10, speedPct: 10 }, ['釋放技能時，發射 4 個能量彈，平均攻擊目標和最近的敵人，各造成 25% 魔攻的傷害']],
+  ['healStaff', '治癒神杖', 'staff', 'lifegem', { hp: 100, magicAtk: 15, physAtk: 15 }, ['造成傷害的 20%，治療生命最低的友軍']],
+  ['voidCrystal', '虛空水晶', 'staff', 'managem', { magicAtk: 10, manaRegen: 1 }, ['戰鬥開始時，進入不可行動狀態，持續 5 秒', '5 秒後，魔攻 +15、攻速 +20%'], true],
+  ['sniper', '狙擊槍', 'scope', 'scope', { physAtk: 10, magicAtk: 10, crit: 30, critDamage: 50 }, []],
+  ['compoundBow', '複合弓', 'scope', 'bow', { crit: 10, speedPct: 10 }, ['普攻暴擊時，增傷 +5%，持續 4 秒，最多 4 層']],
+  ['lifeGlove', '生命拳套', 'scope', 'lifegem', { hp: 150, crit: 10 }, ['免疫控制效果']],
+  ['magicGlove', '魔法拳套', 'scope', 'managem', { crit: 15, manaRegen: 1 }, ['生命低於 50% 時，吸血 +15%']],
+  ['machineBow', '機械弓', 'bow', 'bow', { speedPct: 40 }, ['普攻時 15% 機率連射'], true],
+  ['cupidBow', '邱比特之弓', 'bow', 'lifegem', { hp: 100, magicAtk: 10, speedPct: 15 }, ['攻擊命中的敵人，物防和魔防 -30%'], true],
+  ['magicBow', '魔法弓', 'bow', 'managem', { speedPct: 10, manaRegen: 1 }, ['每 2 秒，對生命最少的敵人造成 15 點魔法傷害']],
+  ['endlessStone', '無盡生命石', 'lifegem', 'lifegem', { hp: 350, hpPct: 10 }, []],
+  ['gemNecklace', '寶石項鍊', 'lifegem', 'managem', { hp: 100, manaRegen: 1, damageDown: 10 }, ['每 5 秒，恢復周圍一格內自身及友軍 15% 已損失生命']],
+  ['absorbStone', '吸收之石', 'managem', 'managem', { physAtk: 10, magicAtk: 10, manaRegen: 4 }, ['釋放技能後，恢復 10 點魔力']],
+];
+const RECIPES = {};
+const recipeKey = (a, b) => [a, b].sort().join('+');
+for (const [id, name, a, b, stats, text, unique] of ADVANCED_ITEMS) {
+  ITEMS[id] = { name, stats, text, unique: !!unique, recipe: [a, b] };
+  RECIPES[recipeKey(a, b)] = id;
+}
+// 消耗品：拖到角色身上使用，用完就沒了；同一種可以疊加，只占裝備欄一格，數量顯示在格子右上角
+const TOOL_INFO = {
+  remover: { name: '拆除器', text: ['拖到角色身上使用，卸下該角色全部裝備', '使用後消耗'] },
+  reforger: { name: '重鑄器', text: ['拖到角色身上使用，卸下該角色全部裝備並隨機轉換', '使用後消耗'] },
+};
+for (const [id, info] of Object.entries(TOOL_INFO)) ITEMS[id] = { ...info, stats: {}, unique: false, tool: true };
+const isTool = id => id in TOOL_INFO;
+const toolCount = { remover: 0, reforger: 0 };
+const reforge = id => {
+  const pool = (isBasic(id) ? BASIC_IDS : ADVANCED_IDS).filter(other => other !== id);
+  return pool[randInt(0, pool.length - 1)];
+};
+const isBasic = id => BASIC_IDS.includes(id);
+const canCombine = (a, b) => isBasic(a) && isBasic(b);
+const combineItems = (a, b) => RECIPES[recipeKey(a, b)];
+
+// 裝備圖示（24×24）：基礎裝備自製，高級裝備 = 兩個材料的縮小圖示疊在金框裡
+const ITEM_BODIES = {
+  shield: shape(SHIELD, '#8aa0c0') + line(12, 6.5, 12, 18, '#e3ecf8', 1.8) + line(7.5, 10.5, 16.5, 10.5, '#e3ecf8', 1.8),
+  cloak: shape('M8 3H16L20.5 21L12 17L3.5 21Z', '#9a5cff') + '<circle cx="12" cy="5.2" r="1.8" fill="#ffd21f" stroke="#111" stroke-width="1.2"/>' + line(12, 8, 12, 15, '#c9a8ff', 1.6),
+  sword: sword('#e8e8e8'),
+  staff: line(5, 20, 15, 9.5, '#a8742c', 2.8) + '<circle cx="17" cy="7" r="4.4" fill="#c07bff" stroke="#111" stroke-width="1.5"/>' + shape('M17 4.4L17.8 6.2L19.6 7L17.8 7.8L17 9.6L16.2 7.8L14.4 7L16.2 6.2Z', '#fff'),
+  scope: ring(7.5, '#ffd21f', 2) + line(12, 2, 12, 7, '#ffd21f', 2) + line(12, 17, 12, 22, '#ffd21f', 2) + line(2, 12, 7, 12, '#ffd21f', 2) + line(17, 12, 22, 12, '#ffd21f', 2) + '<circle cx="12" cy="12" r="1.6" fill="#ff5a4d" stroke="#111" stroke-width="1"/>',
+  bow: '<path d="M7 3C18 7 18 17 7 21" fill="none" stroke="#111" stroke-width="4.6" stroke-linecap="round"/><path d="M7 3C18 7 18 17 7 21" fill="none" stroke="#b87a35" stroke-width="2.6" stroke-linecap="round"/>' +
+    line(7, 3, 7, 21, '#eee', 1.2) + line(4, 12, 20, 12, '#d9d9d9', 1.8) + shape('M22 12L17.5 9.5V14.5Z', '#d9d9d9'),
+  lifegem: shape('M12 3L20 9.5L12 21L4 9.5Z', '#ff4d5e') + line(4.5, 9.5, 19.5, 9.5, '#ffc2c8', 1.2) + line(9, 4.5, 12, 19, '#ffc2c8', 1.2),
+  managem: shape('M12 3L20 9.5L12 21L4 9.5Z', '#3d8bff') + line(4.5, 9.5, 19.5, 9.5, '#bfe0ff', 1.2) + line(9, 4.5, 12, 19, '#bfe0ff', 1.2),
+  remover: shape('M5 4H9V14A3 3 0 0 0 15 14V4H19V14A7 7 0 0 1 5 14Z', '#e0453f') + line(5, 6.5, 9, 6.5, '#eee', 2.2) + line(15, 6.5, 19, 6.5, '#eee', 2.2),
+  reforger: '<path d="M19 10A7.5 7.5 0 0 0 5.5 8" fill="none" stroke="#111" stroke-width="4.4" stroke-linecap="round"/><path d="M5 14A7.5 7.5 0 0 0 18.5 16" fill="none" stroke="#111" stroke-width="4.4" stroke-linecap="round"/>' +
+    '<path d="M19 10A7.5 7.5 0 0 0 5.5 8" fill="none" stroke="#5be37d" stroke-width="2.4" stroke-linecap="round"/><path d="M5 14A7.5 7.5 0 0 0 18.5 16" fill="none" stroke="#5be37d" stroke-width="2.4" stroke-linecap="round"/>' +
+    shape('M2.5 4.5L8.5 6L4.5 10.5Z', '#5be37d') + shape('M21.5 19.5L15.5 18L19.5 13.5Z', '#5be37d'),
+  // 裝備券：缺口票券，基礎裝備券銀藍色、高級裝備券金色
+  couponBasic: shape('M2.5 6H21.5V10A2 2 0 0 0 21.5 14V18H2.5V14A2 2 0 0 0 2.5 10Z', '#8aa0c0') + shape(SPARKLE, '#fff'),
+  couponAdv: shape('M2.5 6H21.5V10A2 2 0 0 0 21.5 14V18H2.5V14A2 2 0 0 0 2.5 10Z', '#ffd21f') + shape(SPARKLE, '#fff') + line(6, 8.5, 6, 15.5, '#8a5a00', 1.2) + line(18, 8.5, 18, 15.5, '#8a5a00', 1.2),
+};
+function itemBody(id) {
+  if (ITEM_BODIES[id]) return ITEM_BODIES[id];
+  const [a, b] = ITEMS[id].recipe;
+  return '<rect x="1.5" y="1.5" width="21" height="21" rx="4" fill="#3a3420" stroke="#ffd21f" stroke-width="1.6"/>' +
+    `<g transform="translate(2 2) scale(.5)">${ITEM_BODIES[a]}</g><g transform="translate(10 10) scale(.5)">${ITEM_BODIES[b]}</g>`;
+}
+const itemIcon = id => `<svg viewBox="0 0 24 24">${itemBody(id)}</svg>`;
+
+// 裝備的屬性加成：[體質圖示, 名稱, 單位]；speedPct、hpPct 是百分比加成，借用攻速、生命的圖示
+const ITEM_STATS = {
+  hp: ['hp', '生命', ''], def: ['def', '物防', ''], mdef: ['mdef', '魔防', ''], physAtk: ['physAtk', '物攻', ''], magicAtk: ['magicAtk', '魔攻', ''],
+  crit: ['crit', '暴擊率', '%'], speedPct: ['speed', '攻速', '%'], manaRegen: ['manaRegen', '每秒回魔', ''], damageDown: ['damageDown', '減傷', '%'],
+  lifesteal: ['lifesteal', '吸血', '%'], damageUp: ['damageUp', '增傷', '%'], critDamage: ['critDamage', '暴擊傷害', '%'], hpPct: ['hp', '最大生命', '%'],
+};
+// 以圖示加數值顯示（魔力上限 manaPct 算效果，寫在效果文字裡，不放在這裡）
+const itemStatLines = id => Object.entries(ITEMS[id].stats).filter(([key]) => key !== 'manaPct').map(([key, value]) => {
+  const [icon, name, unit] = ITEM_STATS[key];
+  return `<span class="st" title="${name}">${ICONS[icon]}${value >= 0 ? '+' : ''}${value}${unit}</span>`;
+});
+
+/* ---------- 階段、生命與增幅裝置 ---------- */
+const PLAYER_HP = 100;
+const STAGES = 8;
+const ROUNDS = 7;                // 每階段 7 個回合，第一階段只有 3 個
+const STAGE_LOSS = [2, 3, 4, 6, 8, 12, 16, 30];   // 各階段戰敗扣的生命；對戰時敵方每存活一個角色再扣 1
+const DROP2 = 0.45;              // 每回合第一個掉落必掉，第二個的機率
+const DROP_GOLD = 0.6;           // 掉落是金幣的機率
+const DROP_UNIT = 0.2;           // 掉落是角色球（兩個角色）的機率，其餘 20% 是裝備
+const DROP_UNIT_ODDS = [57, 20, 13, 7, 3];   // 角色球裡的兩個角色是普通/高級/稀有/史詩/傳說的機率（%）
+const wildGold = () => Math.min(7, 2 + Math.floor((stage - 1) * 5 / 6));   // 野怪關額外掉落的金幣：階段 1 是 2、階段 7 是 7
+const DROP_ADV = 0.1;            // 裝備獎勵球是高級裝備的機率，其餘是基礎裝備
+const DROP_REMOVER = 0.3;        // 掉落裝備時，額外再掉一顆拆除器球的機率
+const DROP_REFORGER = 0.15;      // 或額外再掉一顆重鑄器球的機率（和拆除器擇一）
+let playerHp = PLAYER_HP;
+let stage = 1;
+let round = 1;
+let roundCount = 1;              // 已進行到第幾個回合（冥想用）
+let gameOver = null;             // 'win' | 'lose'
+
+// 每個回合的種類：階段 1 只有 3 個回合，全是野怪；之後第 7 回合是野怪；階段 2、3、4 的第 2 回合增幅裝置（選完仍要對戰）
+const roundsIn = st => st === 1 ? 3 : ROUNDS;
+function roundInfo() {
+  if (stage === 1 || round === ROUNDS) return { kind: 'monster' };
+  return { kind: 'pvp', augment: round === 2 && stage <= 4 };
+}
+
+const TIERS = [{ name: '銀', color: '#c9d3df' }, { name: '金', color: '#ffd21f' }, { name: '彩', rainbow: true }];
+// 彩色是彩虹色：球的漸層與文字、邊框共用同一組顏色
+const RAINBOW = ['#ff5a5a', '#ffd21f', '#5be37d', '#4cc3ff', '#b46bff'];
+document.documentElement.style.setProperty('--rainbow', `linear-gradient(90deg, ${RAINBOW.join(', ')})`);
+const tierClass = tier => TIERS[tier].rainbow ? ' rb' : '';
+const tierStyle = tier => TIERS[tier].rainbow ? '' : `--c:${TIERS[tier].color}`;
+const tierText = (tier, text) => TIERS[tier].rainbow ? `<span class="rbt">${text}</span>` : `<span style="color:${TIERS[tier].color}">${text}</span>`;
+// [編號, 品質（0 銀 1 金 2 彩）, 名稱, 說明, 同類型, 減傷/增傷 %, 詳細說明]
+const AUGMENTS = Object.fromEntries([
+  ['power', 0, '硬實力', '隊伍物攻 +15、魔攻 +15'],
+  ['coin7', 0, '天降金幣', '獲得 7 金幣'],
+  ['buyItem', 0, '購買裝備', '失去 4 金幣，獲得一個隨機基礎裝備'],
+  ['useful1', 0, '各有用處 I', '前兩排獲得 5% 減傷，後兩排獲得 5% 增傷', 'useful', 5],
+  ['swordPower', 0, '劍之力', '獲得一個劍；每裝備一個劍，該角色攻速 +5%'],
+  ['staffPower', 0, '法杖之力', '獲得一個法杖；每裝備一個法杖，該角色攻速 +5%'],
+  ['gacha', 0, '扭蛋機', '隨機獲得一個稀有角色'],
+  ['burn', 0, '焚原', '戰鬥開始時燃燒所有敵軍，每秒受到 5 點真傷並使恢復效果降低 40%，持續 10 秒'],
+  ['pickup', 0, '撿到錢', '獲得 1 金幣；每回合開始時獲得 1 金幣'],
+  ['meditate', 0, '冥想', '3 個回合後，獲得 12 經驗'],
+  ['useful2', 1, '各有用處 II', '前兩排獲得 10% 減傷，後兩排獲得 10% 增傷', 'useful', 10],
+  ['judgement', 1, '天罰', '戰鬥開始第 10 秒和第 20 秒時，對生命最低的 2 個敵人造成 15% 已損失生命的魔法傷害'],
+  ['bigCoin', 1, '大撒幣', '獲得 14~21 金幣'],
+  ['rage', 1, '狂怒連擊', '角色擊殺或助攻時，攻速 +50%，3 秒內持續衰減'],
+  ['fear', 1, '恐懼', '戰鬥開始時，敵人第四排的角色暈眩 3 秒'],
+  ['guard', 1, '群體守護', '戰鬥開始時，角色周圍每有一個友軍，獲得 40 護盾'],
+  ['lottery2', 1, '抽獎 II', '獲得 4 金幣，隨機獲得一個金級增幅裝置', 'lottery'],
+  ['bonusRound', 1, '獎勵局', '每次合成裝備時獲得 2 金幣；獲得 2 個隨機基礎裝備'],
+  ['bombard', 1, '不停轟炸', '角色擊殺時，恢復 40% 的魔力'],
+  ['bestMoment', 1, '最佳時刻', '戰鬥開始時，隊伍獲得 20% 增傷和 20% 減傷，效果每秒減少 2%'],
+  ['useful3', 2, '各有用處 III', '前兩排獲得 15% 減傷，後兩排獲得 15% 增傷', 'useful', 15],
+  ['lottery3', 2, '抽獎 III', '獲得 6 金幣，隨機獲得一個彩級增幅裝置', 'lottery'],
+  ['pierce', 2, '穿甲彈', '角色額外造成 20% 的真實傷害'],
+  ['dice', 2, '擲骰子', '投擲三次骰子，依點數獲得獎勵'],
+  ['lone', 2, '獨行俠', '戰鬥開始時，周圍兩格沒有友軍的角色，生命 +100、攻速 +20%；場上只剩一位時效果翻倍，並再獲得物攻 +25、魔攻 +25、減傷 +10%、吸血 +10%'],
+  ['vampire', 2, '吸血鬼病毒', '隊伍獲得 15% 吸血；溢出的恢復轉化為護盾，護盾上限 100'],
+  ['rich', 2, '大富豪', '獲得 15 金幣；每回合開始時獲得 5 金幣'],
+  ['floor', 2, '保底玩家', '商店刷新時，必定出現一個最高品質的角色'],
+  ['medusa', 2, '梅杜莎之視', '戰鬥開始時，所有敵方角色石化 3 秒'],
+  ['vip', 2, 'VIP', '商店刷新和購買經驗的費用減半；傳奇和史詩角色的價格變為 3'],
+].map(([id, tier, name, text, family = id, pct = 0]) => [id, { id, tier, name, text, family, pct }]));
+
+// 路線：依序是三次增幅裝置的品質；每條路線機率相同，所以第一個品質出現的機率也平分
+const ROUTES = ['銀銀銀', '銀金銀', '銀金彩', '銀彩彩', '金金銀', '金金金', '金彩銀', '金金彩', '彩銀銀', '彩金銀', '彩金金', '彩彩彩'];
+const route = [...ROUTES[Math.floor(Math.random() * ROUTES.length)]].map(c => '銀金彩'.indexOf(c));
+let picks = 0;                   // 已經選過幾次增幅裝置
+const owned = [];                // 已擁有的增幅裝置編號
+let meditateAt = Infinity;       // 冥想：到這個回合開始時獲得經驗
+const hasAug = id => owned.includes(id);
+const usefulPct = () => owned.reduce((sum, id) => sum + AUGMENTS[id].pct, 0);
+
+// 可以出現的增幅裝置：同品質、沒擁有、沒有同類型（各有用處、抽獎）；購買裝備要有 4 金幣
+function augmentPool(tier) {
+  const families = owned.map(id => AUGMENTS[id].family);
+  return Object.values(AUGMENTS).filter(a => a.tier === tier && !owned.includes(a.id) && !families.includes(a.family) && (a.id !== 'buyItem' || gold >= 4));
+}
+const shuffled = list => list.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+
+// 劍之力、法杖之力：裝備上由該材料合成的數量（巨劍 = 兩把劍）
+const materialCount = (id, base) => id === base ? 1 : (ITEMS[id].recipe ?? []).filter(m => m === base).length;
+
+const randomBasic = () => BASIC_IDS[randInt(0, BASIC_IDS.length - 1)];
+const randomCard = quality => { const group = CARDS.filter(c => c.quality === quality); return group[randInt(0, group.length - 1)]; };
+const unitName = (card, star) => `${star}★ ${QUALITIES[card.quality].name}${TYPES[card.type].name}`;
+// 裝備券：放在裝備欄，點擊後四選一
+const ADVANCED_IDS = ADVANCED_ITEMS.map(item => item[0]);
+const randomAdvanced = () => ADVANCED_IDS[randInt(0, ADVANCED_IDS.length - 1)];
+const COUPONS = {
+  couponBasic: { name: '基礎裝備券', ids: BASIC_IDS },
+  couponAdv: { name: '高級裝備券', ids: ADVANCED_IDS },
+};
+const isCoupon = id => id in COUPONS;
+const couponOptions = {};        // 每張券第一次打開時抽出的四個選項，之後再打開都一樣（以裝備欄格子編號記錄）
+
+// ----- 獎勵球：掉落物與獎勵都以球的形式出現在場上，點擊領取。灰、金、彩三種品質 -----
+const ORB_FILLS = ['#b9bdc6', '#4aa3ff', '#ffd21f', 'url(#orbRainbow)'];   // 灰、藍、金、彩
+const orbLayer = svgEl('g', {});      // 球以外的地方不擋滑鼠（#board g 預設不接收滑鼠），不影響角色
+const ORB_RAINBOW = ['#ff1744', '#ff9100', '#ffea00', '#00e676', '#00b0ff', '#3d5afe', '#d500f9'];   // 彩球：飽和度全開的七色
+orbLayer.innerHTML = '<defs><linearGradient id="orbRainbow" x1="0" y1="0" x2="1" y2="1">' +
+  ORB_RAINBOW.map((c, i) => `<stop offset="${i * 100 / (ORB_RAINBOW.length - 1)}%" stop-color="${c}"/>`).join('') + '</linearGradient></defs>';
+let orbs = [];                   // 場上還沒領取的獎勵球和金幣 { el, reward, x, y }
+let rewardQueue = [];            // 增幅裝置的獎勵：關掉視窗後才從場外彈入
+
+const rewardItem = id => rewardQueue.push({ type: 'item', id });
+const rewardGold = amount => rewardQueue.push({ type: 'coins', amount });   // 增幅裝置等效果給的金幣：直接掉出一枚一枚的金幣（每枚 1 金幣）
+const rewardUnit = (card, star) => rewardQueue.push({ type: 'unit', units: [{ card, star }] });
+
+// 角色球：普通灰、高級和稀有藍、史詩金、傳說彩；3 星至少金，史詩和傳說的 3 星彩；裝備球：基礎裝灰、高級裝金；金幣球：6 以下灰、7~20 金、21 以上彩
+function orbTier(reward) {
+  if (reward.type === 'gold') return reward.amount <= 6 ? 0 : reward.amount <= 20 ? 2 : 3;
+  if (reward.type === 'item') return BASIC_IDS.includes(reward.id) || reward.id === 'couponBasic' || isTool(reward.id) ? 0 : 2;
+  return Math.max(...reward.units.map(({ card, star }) =>
+    star === 3 ? (card.quality >= 3 ? 3 : Math.max(2, [0, 1, 1][card.quality])) : [0, 1, 1, 2, 3][card.quality]));
+}
+
+// from：掉落的敵人（從牠身上彈出）；沒有的話從場外彈入。球可以落在場上任何位置
+function spawnOrb(reward, from = null, delay = 0) {
+  const margin = 40;
+  const clamp = (v, max) => Math.min(max - margin, Math.max(margin, v));
+  const fx = from ? clamp(from.x + (Math.random() - 0.5) * 240, BOARD_W) : margin + Math.random() * (BOARD_W - 2 * margin);
+  const fy = from ? clamp(from.y + (Math.random() - 0.5) * 240, BOARD_H) : margin + Math.random() * (BOARD_H - 2 * margin);
+  const side = randInt(0, 2);      // 場外彈入：上、左、右
+  const dx = from ? from.x - fx : side === 1 ? -(fx + 80) : side === 2 ? BOARD_W + 80 - fx : (Math.random() - 0.5) * 200;
+  const dy = from ? from.y - fy : side === 0 ? -(fy + 80) : -20 - Math.random() * 100;
+  const el = svgEl('g', { class: 'orb', transform: `translate(${fx},${fy})` });
+  const body = reward.type === 'coin'        // 一枚金幣（1 金幣），其餘是中間顯示「？」的球
+    ? `<circle r="30" fill="transparent"/><circle r="17" fill="#ffd21f" stroke="#111" stroke-width="4"/><circle r="10" fill="none" stroke="#c99a00" stroke-width="3"/>`
+    : `<circle r="42" fill="transparent"/><circle r="26" fill="${ORB_FILLS[orbTier(reward)]}" stroke="#111" stroke-width="4"/>` +
+      '<circle cx="-9" cy="-10" r="7" fill="#fff" opacity=".45"/><text y="1" text-anchor="middle" dominant-baseline="middle">？</text>';
+  el.innerHTML = `<g class="orbX" style="--dx:${dx}px;animation-delay:${delay}s"><g class="${from ? 'orbPop' : 'orbFall'}" style="--dy:${dy}px;--apex:${Math.min(dy, 0) - 70}px;animation-delay:${delay}s">${body}</g></g>`;
+  orbLayer.append(el);
+  orbs.push({ el, reward, x: fx, y: fy });
+}
+
+function flushRewards() {
+  let delay = 0;
+  for (const reward of rewardQueue.splice(0)) {
+    if (reward.type === 'coins') for (let i = 0; i < reward.amount; i++) spawnOrb({ type: 'coin' }, null, delay += 0.04);
+    else spawnOrb(reward, null, delay += 0.15);
+  }
+}
+
+// 領取：只有玩家點擊才會領，不會自動領取；備戰區滿了不能領角色球、裝備欄滿了不能領裝備球，球會留在場上；金幣球點開後變成金幣
+function collectOrb(orb) {
+  const r = orb.reward;
+  if (r.type === 'unit') {
+    // 角色一個一個放進備戰區（放進去才扣卡池）；備戰區滿了，剩下的留在球裡，球還在場上
+    if (emptyBenchSlot() < 0) return;
+    while (r.units.length && emptyBenchSlot() >= 0) { const { card, star } = r.units.shift(); giveUnit(card, star, []); }
+    if (r.units.length) return render();
+  } else if (r.type === 'coin') gold++;
+  else if (r.type === 'gold') for (let i = 0; i < r.amount; i++) spawnOrb({ type: 'coin' }, orb, i * 0.04);   // 金幣球：點開後金幣一枚一枚噴出來
+  else if (!addItem(r.id)) return warnItems();
+  orb.el.remove();
+  orbs.splice(orbs.indexOf(orb), 1);
+  render();
+}
+orbLayer.addEventListener('click', e => {
+  const orb = orbs.find(o => o.el === e.target.closest('.orb'));
+  if (orb) collectOrb(orb);
+});
+
+// 獲得角色：放進備戰區並合成；備戰區放不下就直接賣掉換金幣。卡池也要扣掉對應張數
+function giveUnit(card, star, log) {
+  const copies = 3 ** (star - 1);
+  card.left = Math.max(0, card.left - copies);
+  const slot = emptyBenchSlot() < 0 ? TOTAL : emptyBenchSlot();
+  units[slot] = { card, star, items: [] };
+  merge();
+  if (units[TOTAL]) {
+    units[TOTAL] = null;
+    gold += SELL_PRICES[card.quality][star - 1];
+    card.left += copies;
+    log.push(`備戰區已滿，${unitName(card, star)} 賣出 ${SELL_PRICES[card.quality][star - 1]} 金幣`);
+  } else log.push(`獲得 ${unitName(card, star)}`);
+  units.length = TOTAL;
+}
+
+// 擲骰子：三顆骰子，三個相同有大獎，其餘看點數總和；先播骰子動畫，三顆都停下後獎勵才掉出來
+let diceInfo = null;             // 這次擲出的點數和獎勵（點增幅標籤時顯示）{ dice, lines }
+let pendingDice = false;         // 骰子動畫還沒播
+function rollDice() {
+  const dice = [0, 0, 0].map(() => randInt(1, 6));
+  const sum = dice[0] + dice[1] + dice[2];
+  const lines = [];
+  diceInfo = { dice, lines };
+  pendingDice = true;
+  const grant = (quality, star, n = 1) => { for (let i = 0; i < n; i++) rewardUnit(randomCard(quality), star); lines.push(`隨機 ${n} 個 ${star}★ ${QUALITIES[quality].name}角色`); };   // 顯示規則（隨機幾個什麼品質），不顯示抽到誰
+  const money = amount => { rewardGold(amount); lines.push(`${amount} 金幣`); };
+  const item = id => { rewardItem(id); lines.push(COUPONS[id]?.name ?? ITEMS[id].name); };
+  if (dice[0] === dice[1] && dice[1] === dice[2]) {
+    const d = dice[0];
+    if (d === 1) grant(4, 1);
+    else if (d === 2) grant(1, 3);
+    else if (d === 3) money(20);
+    else if (d === 4) grant(3, 1, 4);
+    else if (d === 5) { for (let i = 0; i < 3; i++) rewardItem(randomBasic()); lines.push('隨機 3 個基礎裝備'); item('couponAdv'); }
+    else { grant(4, 2); money(25); }
+  } else if (sum <= 8) grant(0, 1, 5);
+  else if (sum <= 12) { money(5); item('couponBasic'); }
+  else { grant(2, 2); money(2); }
+}
+
+// 獲得增幅裝置並立即生效；log 收集要顯示給玩家的結果；獎勵會變成獎勵球
+function acquireAugment(id, log) {
+  owned.push(id);
+  switch (id) {
+    case 'coin7': rewardGold(7); break;
+    case 'buyItem': gold -= 4; rewardItem(randomBasic()); break;
+    case 'swordPower': rewardItem('sword'); break;
+    case 'staffPower': rewardItem('staff'); break;
+    case 'gacha': rewardUnit(randomCard(2), 1); break;
+    case 'pickup': rewardGold(1); break;
+    case 'meditate': meditateAt = roundCount + 3; break;
+    case 'bigCoin': rewardGold(randInt(14, 21)); break;
+    case 'lottery2': case 'lottery3': {
+      rewardGold(id === 'lottery2' ? 4 : 6);
+      const tier = id === 'lottery2' ? 1 : 2;
+      const pool = augmentPool(tier);
+      if (pool.length) {
+        const got = pool[randInt(0, pool.length - 1)];
+        log.push(`獲得${TIERS[tier].name}級增幅裝置：<b>${tierText(tier, got.name)}</b>：${got.text}`);
+        acquireAugment(got.id, log);
+      }
+      break;
+    }
+    case 'bonusRound': rewardItem(randomBasic()); rewardItem(randomBasic()); break;
+    case 'rich': rewardGold(15); break;
+    case 'dice': rollDice(); break;
+  }
+}
+
+// 每次合成裝備：獎勵局給 2 金幣
+const onCombine = () => { if (hasAug('bonusRound')) gold += 2; };
+
+// 手指放開時才打開的視窗（裝備券），放開後系統還會補送一次點擊，落在剛出現的視窗上會被誤當成點擊：
+// 所以按下的時間比視窗出現還早的點擊一律忽略
+let modalShownAt = 0;
+let pointerDownAt = 0;
+function showModal(html, closable = false) {
+  modalShownAt = performance.now();
+  $('modal').innerHTML = `<div class="box">${html}</div>`;
+  $('modal').hidden = false;
+  $('modal').closable = closable;
+}
+const closeModal = () => {
+  $('modal').hidden = true;
+  $('modal').innerHTML = '';
+  if (pendingDice) playDice(diceInfo.dice); else flushRewards();
+};
+
+// 骰子在畫面中間一顆一顆出現、立體旋轉到點數，停一下就消失換下一顆；三顆都骰完才掉出獎勵
+const DICE_PIPS = ['', '5', '19', '159', '1379', '13579', '134679'];       // 各點數的圓點位置（九宮格 1~9）
+const DICE_ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };   // 讓該點數那一面轉到正面的 [X, Y] 角度
+const DICE_FACES = ['rotateY(0deg)', 'rotateY(90deg)', 'rotateX(90deg)', 'rotateX(-90deg)', 'rotateY(-90deg)', 'rotateY(180deg)'];   // 1~6 點各自在立方體的哪一面
+const DICE_STEP = 1500;          // 每顆骰子占的時間（毫秒）：旋轉 1 秒，停一下，消失
+const DICE_SHOW = 1300;
+const DICE_HTML = `<div class="cube">${DICE_FACES.map((turn, i) =>
+  `<div class="face" style="transform:${turn} translateZ(.7rem)">${Array.from({ length: 9 }, (_, k) => `<i${DICE_PIPS[i + 1].includes(k + 1) ? ' class="on"' : ''}></i>`).join('')}</div>`).join('')}</div>`;
+function playDice(dice) {
+  pendingDice = false;
+  const layer = $('diceLayer');
+  layer.hidden = false;
+  dice.forEach((value, i) => {
+    setTimeout(() => {
+      layer.innerHTML = DICE_HTML;
+      const cube = layer.firstChild;
+      const [ax, ay] = DICE_ROT[value];
+      cube.style.transition = 'none';
+      cube.style.transform = `rotateX(${randInt(0, 359)}deg) rotateY(${randInt(0, 359)}deg)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        cube.style.transition = '';
+        cube.style.transform = `rotateX(${ax + 720}deg) rotateY(${ay + 1080}deg)`;
+      }));
+    }, i * DICE_STEP);
+    setTimeout(() => { layer.innerHTML = ''; }, i * DICE_STEP + DICE_SHOW);
+  });
+  setTimeout(() => { layer.hidden = true; flushRewards(); }, dice.length * DICE_STEP);
+}
+
+// 三選一：依路線決定品質，三個選項不重複
+function offerAugment() {
+  const tier = route[Math.min(picks, route.length - 1)];
+  const choices = shuffled(augmentPool(tier)).slice(0, 3);
+  if (!choices.length) return;
+  showModal(`<h2>選擇增幅裝置 ${tierText(tier, `（${TIERS[tier].name}）`)}</h2><div class="row">${choices.map(a =>
+    `<div class="pick${tierClass(tier)}" style="${tierStyle(tier)}" data-act="augment" data-arg="${a.id}"><b>${a.name}</b><span>${a.text}</span></div>`).join('')}</div>`);
+}
+
+function chooseAugment(id) {
+  picks++;
+  const log = [];
+  acquireAugment(id, log);
+  if (log.length) showModal(`<h2>${AUGMENTS[id].name}</h2><div class="text">${log.map(l => l.startsWith('<') ? l : `<div>${l}</div>`).join('')}</div><button class="ok" data-act="close">確定</button>`);
+  else closeModal();
+  render();
+}
+
+// 點擊裝備券：隨機四個選項，自選其中一個；取消的話券還在
+function openCoupon(slot) {
+  const { name, ids } = COUPONS[inventory[slot]];
+  const options = couponOptions[slot] ??= shuffled(ids).slice(0, 4);
+  showModal(`<h2>${name}：選擇一件裝備</h2><div class="row">${options.map(id =>
+    `<div class="pick item" style="--c:#ffd21f" data-act="coupon" data-arg="${id}" data-at="${slot}">${itemCard(id, false)}</div>`).join('')}</div>` +
+    '<button class="ok" data-act="close">取消</button>', true);
+}
+
+$('modal').onclick = e => {
+  if (pointerDownAt < modalShownAt) return;
+  const el = e.target.closest('[data-act]');
+  if (!el) {
+    if (e.target === $('modal') && $('modal').closable) closeModal();
+    return;
+  }
+  const { act, arg, at } = el.dataset;
+  if (act === 'close') closeModal();
+  else if (act === 'augment') chooseAugment(arg);
+  else if (act === 'restart') location.reload();
+  else if (act === 'coupon' && isCoupon(inventory[at])) {
+    inventory[at] = arg;
+    delete couponOptions[at];
+    closeModal();
+    render();
+  }
+};
+
+function endGame(result) {
+  gameOver = result;
+  showModal(result === 'win'
+    ? `<h2 style="color:#ffd21f">通關！</h2><div class="text">你撐過了全部 ${STAGES} 個階段，剩餘生命 ${playerHp}。</div><button class="ok" data-act="restart">再玩一次</button>`
+    : '<h2 style="color:#ff6b6b">遊戲結束</h2><div class="text">生命歸零了。</div><button class="ok" data-act="restart">重新開始</button>');
+}
+
+function renderHud() {
+  const { kind, augment } = roundInfo();
+  $('hud').innerHTML = `<div class="round">${stage}-${round}<small>${kind === 'monster' ? '野怪' : augment ? '增幅·對戰' : '對戰'}</small></div>` +
+    `<div class="life">${ICONS.hp}${playerHp}</div>` +
+    `<div id="augList">${owned.map(id => `<div class="augTag${tierClass(AUGMENTS[id].tier)}" style="${tierStyle(AUGMENTS[id].tier)}" data-aug="${id}">${tierText(AUGMENTS[id].tier, AUGMENTS[id].name)}</div>`).join('')}</div>`;
+}
+
+/* ---------- 羈絆 ---------- */
+// color：該羈絆的代表色，也是角色圖示的底色；icon：24×24 的自製圖示
+const star4 = (c, r = 10) => shape(`M12 ${12 - r}L${12 + r * .22} ${12 - r * .22}L${12 + r} 12L${12 + r * .22} ${12 + r * .22}L12 ${12 + r}L${12 - r * .22} ${12 + r * .22}L${12 - r} 12L${12 - r * .22} ${12 - r * .22}Z`, c);
+const SYNERGIES = {
+  '勇士': { color: '#c0392b', icon: sword('#e8e8e8') },
+  '鬥士': { color: '#d35400',
+    icon: shape('M6 10C6 6 9 4 13 4C17 4 19 7 19 10V14C19 17 17 19 14 19H9C7 19 6 17 6 14Z', '#e0453f') + line(8.5, 22, 16.5, 22, '#e8e8e8', 2.4) + line(12, 8, 12, 12, '#ffb3ae', 2) },
+  '討伐隊': { color: '#a04000', icon: line(6, 3, 6, 21, '#c9a36b', 2.4) + shape('M7 4H20L16 8.5L20 13H7Z', '#e0532f') },
+  '森林之子': { color: '#1e8449', icon: shape('M12 2L19 11H15L20 17H4L9 11H5Z', '#3fae4a') + line(12, 17, 12, 22, '#8a5a2b', 3) },
+  '射手': { color: '#2e86c1', icon: ring(9, '#e8e8e8', 2.2) + ring(5, '#e0453f', 2.2) + '<circle cx="12" cy="12" r="1.6" fill="#ffd21f" stroke="#111" stroke-width="1"/>' },
+  '支援': { color: '#c2185b', icon: shape('M12 21S3 15.5 3 9A4.8 4.8 0 0 1 12 6.5A4.8 4.8 0 0 1 21 9C21 15.5 12 21 12 21Z', '#ff6b8a') + line(12, 9.5, 12, 15.5, '#fff', 2.2) + line(9, 12.5, 15, 12.5, '#fff', 2.2) },
+  '魔法': { color: '#7d3cc8', icon: star4('#b583ff') + star4('#ffe14d', 4.5) },
+  '暗黑使者': { color: '#4a3a6a', icon: shape('M16 3A9.5 9.5 0 1 0 21 16A7.5 7.5 0 0 1 16 3Z', '#7a5fd1') },
+  '夜貓子': { color: '#34495e',
+    icon: shape('M4 3L9 7.5H15L20 3V15C20 19 16.5 21.5 12 21.5C7.5 21.5 4 19 4 15Z', '#9a9ab8') + '<ellipse cx="8.8" cy="13" rx="2.2" ry="2.8" fill="#ffd21f" stroke="#111" stroke-width="1"/><ellipse cx="15.2" cy="13" rx="2.2" ry="2.8" fill="#ffd21f" stroke="#111" stroke-width="1"/>' },
+  '護衛軍': { color: '#2c5aa0', icon: shape(SHIELD, '#4a7fd1') + star4('#ffe14d', 5.5) },
+  '坦克': { color: '#5d6d7e', icon: shape('M4 21V7H7.5V9.5H10V7H14V9.5H16.5V7H20V21Z', '#a0a8b0') + shape('M10 21V15A2 2 0 0 1 14 15V21Z', '#4a4f55') },
+  '戰寵': { color: '#a0662a',
+    icon: [[6, 10.5], [10, 6.5], [14, 6.5], [18, 10.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.3" fill="#d9a066" stroke="#111" stroke-width="1.2"/>`).join('') + shape('M12 11.5C16 11.5 18.5 15 18.5 17.5C18.5 20 15.5 19.5 12 19.5C8.5 19.5 5.5 20 5.5 17.5C5.5 15 8 11.5 12 11.5Z', '#d9a066') },
+  '平行世界': { color: '#117a8b', icon: shape('M8 3L16 12L8 21L1 12Z', '#4ad2e0') + shape('M16 3L23 12L16 21L9 12Z', '#c07bff') },
+  '女王威壓': { color: '#b7950b', icon: shape('M3 18L4 7L9 12L12 4L15 12L20 7L21 18Z', '#ffd21f') + line(3.5, 21, 20.5, 21, '#c9a000', 2.2) },
+  '世界秩序': { color: '#7f6a00', icon: ring(9, '#e8c14a', 2) + '<ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="#e8c14a" stroke-width="1.6"/>' + line(3, 12, 21, 12, '#e8c14a', 1.6) },
+};
+// 各羈絆的門檻與效果說明（steps：每階段需要的角色數，護衛軍是場上不同護衛軍角色的總星級）；效果程式寫在後面的戰鬥區段
+Object.entries({
+  '鬥士': { steps: [2, 4, 6], text: [
+    '鬥士生命高於 50% 時 減傷 +5%，低於 50% 時 減傷 +10%',
+    '鬥士生命高於 50% 時 減傷 +8%，低於 50% 時 減傷 +16%',
+    '鬥士生命高於 50% 時 減傷 +12%，低於 50% 時 減傷 +25%，並且首次低於 50% 時獲得 10% 最大生命的護盾'] },
+  '勇士': { steps: [3, 4, 5, 6], text: [
+    '勇士獲得物攻 +10、魔攻 +10', '額外獲得 10% 最大生命', '勇士造成的 5% 傷害會恢復生命最少的勇士單位', '上述效果翻倍'] },
+  '討伐隊': { steps: [2, 4, 6], text: [
+    '擊殺敵軍時獲得 2 報酬', '擊殺敵軍時獲得 5 報酬', '擊殺敵軍時獲得 13 報酬，戰鬥結束後每剩餘一個友軍再獲得 7 報酬'] },
+  '森林之子': { steps: [3, 4], text: ['召喚一棵可放置的大樹', '召喚第 2 棵大樹'] },
+  '射手': { steps: [2, 3, 5], text: ['每次普攻攻速 +3%，最高 5 層', '每次普攻攻速 +8%，最高 5 層', '每次普攻攻速 +15%，最高 5 層'] },
+  '支援': { steps: [2, 4], text: ['戰鬥開始時全隊獲得 100 護盾，持續 4 秒', '戰鬥開始時全隊獲得 250 護盾，持續 4 秒'] },
+  '魔法': { steps: [3, 4, 5], text: ['全隊魔攻 +10，魔法單位魔攻 +15', '全隊魔攻 +10，魔法單位魔攻 +25', '全隊魔攻 +20，魔法單位魔攻 +50'] },
+  '暗黑使者': { steps: [2, 4], text: ['生命首次低於 50% 時獲得無敵和不可選中狀態，持續 1 秒', '觸發時額外獲得物攻 +20、魔攻 +20、魔力 +30'] },
+  '夜貓子': { steps: [3, 4], text: ['戰鬥開始 10 秒後，夜貓子單位獲得快速移動和攻速 +30%', '觸發後額外獲得增傷 10%，攻速提升至 +60%'] },
+  '護衛軍': { steps: [3, 6, 9, 12, 15], byStar: true, text: [
+    '護衛軍單位物防 +5、魔防 +5', '額外獲得物攻 +15、魔攻 +15', '護衛軍單位額外造成 25% 魔法傷害',
+    '額外獲得 15% 最大生命', '每 2 秒隨機暈眩一個敵人，並造成 10% 最大生命的魔法傷害'] },
+  '坦克': { steps: [2, 3, 4], text: ['坦克單位物防 +10、魔防 +10', '坦克單位物防 +15、魔防 +15', '坦克單位物防 +30、魔防 +30，減傷 +12%'] },
+  '戰寵': { steps: [2, 3, 4], text: ['召喚物造成的傷害增加 20%', '召喚物造成的傷害增加 50%', '戰寵單位額外獲得每秒回魔 +3'] },
+  '平行世界': { steps: [3, 5], text: ['每 3 秒獲得隨機效果', '隨機效果獲得強化'] },
+  '女王威壓': { steps: [1], text: ['戰鬥開始時，敵軍攻速 -30%，持續 5 秒'] },
+  '世界秩序': { steps: [2], text: ['經過 8 秒後，造成最高傷害的敵軍受到 999 真實傷害；敵人死亡時，世界秩序單位永久物攻 +1、魔攻 +1'] },
+}).forEach(([id, rule]) => Object.assign(SYNERGIES[id], rule));
+for (const [id, synergy] of Object.entries(SYNERGIES)) synergy.name = id;
+for (const type of Object.values(TYPES)) if (type.synergies.length) type.color = SYNERGIES[type.synergies[0]].color;   // 角色圖示底色 = 第一個羈絆的顏色
+
+// 場上（我方場地）角色達成的羈絆：同一個角色不重複計算（護衛軍算不同角色的總星級）；tier 是已達成的階段數（0 = 還沒亮起）
+function synergyStatus() {
+  const stars = new Map();           // 場上的角色 → 最高星級
+  for (const u of units.slice(0, BOARD_SIZE)) if (u && !u.tree) stars.set(u.card.type, Math.max(stars.get(u.card.type) ?? 0, u.star));
+  return Object.entries(SYNERGIES).map(([id, { steps, byStar }]) => {
+    const members = [...stars].filter(([type]) => TYPES[type].synergies.includes(id));
+    const count = members.reduce((sum, [, star]) => sum + (byStar ? star : 1), 0);
+    return { id, count, members: members.length, tier: steps.filter(step => count >= step).length };
+  }).filter(synergy => synergy.members > 0);
+}
+const synergyTiers = () => Object.fromEntries(synergyStatus().map(s => [s.id, s.tier]));   // 各羈絆目前的階段（沒有角色的羈絆沒有這一項）
+
+// 討伐隊的報酬、世界秩序獲得的攻擊：整場遊戲累計
+let bounty = 0;                  // 目前累計的報酬
+let bountyDone = 0;              // 已領過幾層門檻
+let worldBonus = 0;              // 世界秩序單位永久獲得的物攻和魔攻（各加這麼多）
+const treeSpots = [null, null];  // 兩棵大樹上次放的位置（我方場地的格子編號 0~31）
+
+// 羈絆給角色的固定加成（不用在戰鬥中判斷的）
+function synergyStats(unit, stats) {
+  const type = unit.card.type;
+  const tiers = synergyTiers();
+  const own = id => TYPES[type].synergies.includes(id) ? tiers[id] ?? 0 : 0;   // 這個角色所屬羈絆的階段，不屬於就是 0
+  let hpPct = 0;
+  const brave = own('勇士');
+  if (brave) {
+    const k = brave >= 4 ? 2 : 1;
+    stats.physAtk += 10 * k;
+    stats.magicAtk += 10 * k;
+    if (brave >= 2) hpPct += 10 * k;
+  }
+  const guard = own('護衛軍');
+  if (guard >= 1) { stats.def += 5; stats.mdef += 5; }
+  if (guard >= 2) { stats.physAtk += 15; stats.magicAtk += 15; }
+  if (guard >= 4) hpPct += 15;
+  const tank = own('坦克');
+  if (tank) { stats.def += [10, 15, 30][tank - 1]; stats.mdef += [10, 15, 30][tank - 1]; }
+  if (tank >= 3) stats.damageDown += 12;
+  if (own('魔法')) stats.magicAtk += [15, 25, 50][own('魔法') - 1];             // 魔法單位：獨立的加成，不和全隊相加
+  else if (tiers['魔法']) stats.magicAtk += [10, 10, 20][tiers['魔法'] - 1];    // 其他角色：全隊加成
+  if (own('戰寵') >= 3) stats.manaRegen += 3;
+  if (own('世界秩序')) { stats.physAtk += worldBonus; stats.magicAtk += worldBonus; }
+  if (hpPct) stats.hp = ceilTo(stats.hp * (1 + hpPct / 100));
+}
+
+// 森林之子：達到門檻就在我方場地出現大樹，沒達到就消失；大樹記住上次的位置，那格有角色就改放在最近的空格
+function syncTrees() {
+  if (inBattle) return;
+  const want = synergyTiers()['森林之子'] ?? 0;
+  for (let i = 0; i < 2; i++) {
+    const at = units.findIndex((u, slot) => slot < BOARD_SIZE && u?.tree === i + 1);
+    if (at >= 0) treeSpots[i] = at;
+    if (i >= want && at >= 0) units[at] = null;
+    else if (i < want && at < 0) {
+      const spot = BOARD_SIZE + (treeSpots[i] ?? [26, 29][i]);
+      const free = Array.from({ length: BOARD_SIZE }, (_, slot) => slot).filter(slot => !units[slot])
+        .sort((a, b) => distance(spot, BOARD_SIZE + a) - distance(spot, BOARD_SIZE + b));
+      if (free.length) units[free[0]] = { card: TREE_CARD, star: 0, items: [], tree: i + 1 };
+    }
+  }
+}
+
+// 場上角色套用羈絆效果後的體質
+function allyStats(unit) {
+  const stats = statsOf(unit);
+  if (!unit.tree) synergyStats(unit, stats);
+  if (hasAug('power')) { stats.physAtk += 15; stats.magicAtk += 15; }
+  const slot = units.indexOf(unit);
+  if (usefulPct() && slot >= 0 && slot < BOARD_SIZE) stats[slot < BOARD_SIZE / 2 ? 'damageDown' : 'damageUp'] += usefulPct();   // 前兩排減傷、後兩排增傷
+  if (hasAug('vampire')) stats.lifesteal += 15;
+  return stats;
+}
+
+/* ---------- 建立畫面 ---------- */
+// 格子編號 = 排 × 8 + 欄：0~31 是敵方，32~63 是我方（我方場地編號 + 32）
+const centerOf = cell => {
+  const row = Math.floor(cell / COLS);
+  // 第 1、3、5、7 排靠左，第 2、4、6、8 排右移半格
+  return { x: W * (cell % COLS + 0.5 + (row % 2) * 0.5), y: R + ROW_STEP * row };
+};
+const hexPoints = (cx, cy, r) => Array.from({ length: 6 }, (_, i) => {
+  const angle = Math.PI / 180 * (60 * i - 90);
+  return `${cx + r * Math.cos(angle)},${cy + r * Math.sin(angle)}`;
+}).join(' ');
+const BOARD_W = W * (COLS + 0.5);
+const BOARD_H = ROW_STEP * (ROWS - 1) + R * 2;
+
+// 場上角色數 / 可放置上限（= 等級），半透明顯示在敵方場地正中間
+const countText = svgEl('text', {
+  x: BOARD_W / 2, y: (centerOf(0).y + centerOf(3 * COLS).y) / 2, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+  'font-size': 190, 'font-weight': 'bold', fill: '#fff', opacity: .3, 'pointer-events': 'none',
+});
+const boardUnits = () => units.slice(0, BOARD_SIZE).filter(u => u && !u.tree);   // 場上的角色（大樹不算）
+const boardCount = () => boardUnits().length;
+
+function buildBoard() {
+  board.setAttribute('viewBox', `0 0 ${BOARD_W} ${BOARD_H}`);
+
+  const unitLayers = [];
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      const { x: cx, y: cy } = centerOf(row * COLS + col);
+      const points = hexPoints(cx, cy, R - GAP);
+
+      const isAlly = row >= ROWS / 2;
+      const hex = svgEl('polygon', { points, class: isAlly ? 'ally' : 'enemy' });
+      board.appendChild(hex);
+
+      if (isAlly) {
+        const index = (row - ROWS / 2) * COLS + col;
+        hex.dataset.slot = index;
+        slotViews[index] = svgEl('g', { transform: `translate(${cx},${cy})` });
+        unitLayers.push(slotViews[index]);
+      }
+    }
+  }
+  board.append(countText, ...unitLayers, fightLayer, effectLayer, orbLayer);   // 角色畫在所有格子上面
+}
+
+function buildBench() {
+  for (let i = BOARD_SIZE; i < TOTAL; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    slot.dataset.slot = i;
+    $('bench').appendChild(slot);
+    slotViews[i] = slot;
+  }
+}
+
+function buildShop() {
+  for (let i = 0; i < SHOP_SIZE; i++) {
+    const button = document.createElement('button');
+    button.className = 'card';
+    button.onclick = () => buy(i);
+    $('shop').appendChild(button);
+    cardViews.push(button);
+  }
+}
+
+/* ---------- 商店與卡池 ---------- */
+// 依權重抽一個索引，權重全為 0 時回傳 -1
+function pickWeighted(weights) {
+  let roll = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+  return weights.findIndex(w => (roll -= w) < 0);
+}
+
+// forced：指定品質（保底玩家）
+function drawCard(forced = null) {
+  // 已抽光的品質不列入機率
+  const rates = ODDS[level - 1].map((rate, quality) =>
+    CARDS.some(c => c.quality === quality && c.left) ? rate : 0);
+  const quality = forced ?? pickWeighted(rates);
+  if (quality < 0) return null;
+  const group = CARDS.filter(c => c.quality === quality);
+  const card = group[pickWeighted(group.map(c => c.left))];
+  card.left--;
+  return card;
+}
+
+// 角色價格：普通 1 金幣 ~ 傳奇 5 金幣
+const priceOf = card => hasAug('vip') && card.quality >= 3 ? 3 : card.quality + 1;
+// VIP：刷新與購買經驗的費用減半
+const refreshCost = () => hasAug('vip') ? Math.ceil(REFRESH_COST / 2) : REFRESH_COST;
+const expCost = () => hasAug('vip') ? Math.ceil(EXP_COST / 2) : EXP_COST;
+
+// 出售價格：依品質（普通~傳奇）與星級（1~3 星）
+const SELL_PRICES = [[1, 3, 8], [2, 5, 17], [3, 8, 26], [4, 11, 35], [5, 14, 44]];
+
+// 裝備放進裝備欄第一個空格；滿了回傳 false
+function addItem(id) {
+  if (isTool(id) && inventory.includes(id)) {          // 消耗品疊在同一格
+    toolCount[id]++;
+    return true;
+  }
+  const slot = inventory.indexOf(null);
+  if (slot < 0) return false;
+  inventory[slot] = id;
+  if (isTool(id)) toolCount[id] = 1;
+  return true;
+}
+const freeInventory = () => inventory.filter(id => !id).length;
+
+// 賣掉角色：拿回金幣，角色放回卡池（N 星 = 3^(N-1) 張）
+function sell(i) {
+  const { card, star, items = [] } = units[i];
+  units[i] = null;
+  items.forEach(addItem);               // 身上的裝備回到裝備欄
+  gold += SELL_PRICES[card.quality][star - 1];
+  card.left += 3 ** (star - 1);
+  render();
+}
+
+// 換一批商店角色（不收費、不重繪），會依當下等級的機率抽卡
+function refreshShop() {
+  shop.forEach(card => card && card.left++);   // 沒買的卡放回卡池
+  shop = shop.map(() => drawCard());
+  if (hasAug('floor')) {                       // 保底玩家：必定有一個目前機率裡最高品質的角色
+    const top = ODDS[level - 1].findLastIndex((rate, quality) => rate > 0 && CARDS.some(c => c.quality === quality && c.left));
+    if (top >= 0 && !shop.some(card => card?.quality === top)) {
+      const k = randInt(0, SHOP_SIZE - 1);
+      const old = shop[k];
+      if (old) old.left++;
+      shop[k] = drawCard(top);
+    }
+  }
+}
+
+function payRefresh() {
+  if (gold < refreshCost()) return;
+  gold -= refreshCost();
+  refreshShop();
+  render();
+}
+
+/* ---------- 合成與購買 ---------- */
+// 戰鬥中，場上的角色不列入合成
+const mergeStart = () => inBattle ? BOARD_SIZE : 0;
+
+// 同角色同品質同星級滿 3 隻就合成下一星，可連續合成
+function merge() {
+  for (;;) {
+    const groups = {};
+    let match = null;
+    for (let i = mergeStart(); i < units.length && !match; i++) {
+      const unit = units[i];
+      if (!unit || unit.star === MAX_STAR) continue;
+      const group = (groups[`${unit.card.type}-${unit.card.quality}-${unit.star}`] ||= []);
+      group.push(i);
+      if (group.length === 3) match = group;
+    }
+    if (!match) return;
+
+    // 有場上角色就合成在場上，否則留在備戰區最前面那隻
+    const keep = match.find(i => i < BOARD_SIZE) ?? match[0];
+    const { card, star } = units[keep];
+    const carried = match.flatMap(i => units[i].items ?? []);
+    match.forEach(i => units[i] = null);
+    // 裝備全部帶到合成後的角色身上，放不下（滿 3 件或唯一重複）的退回裝備欄
+    const items = [];
+    for (const id of carried) {
+      if (items.length < MAX_ITEMS && !(ITEMS[id].unique && items.includes(id))) items.push(id);
+      else addItem(id);
+    }
+    units[keep] = { card, star: star + 1, items };
+  }
+}
+
+// 買下這張牌後能升到幾星（二星或三星），不能升星回傳 0
+function upgradeStar(card) {
+  const have = star => units.slice(mergeStart()).filter(u => u && u.card === card && u.star === star).length;
+  return have(1) + 1 < 3 ? 0 : have(2) + 1 >= 3 ? 3 : 2;
+}
+
+const emptyBenchSlot = () => units.findIndex((unit, i) => i >= BOARD_SIZE && !unit);
+
+// 備戰區滿了，但買下後能立刻合成時仍可購買
+function canBuy(card) {
+  if (gold < priceOf(card)) return false;
+  if (emptyBenchSlot() >= 0) return true;
+  return units.slice(mergeStart()).filter(u => u && u.card === card && u.star === 1).length >= 2;
+}
+
+function buy(i) {
+  const card = shop[i];
+  if (!card || !canBuy(card)) return;
+  gold -= priceOf(card);
+  let slot = emptyBenchSlot();
+  if (slot < 0) slot = TOTAL;    // 暫放位置，合成時會用掉
+  units[slot] = { card, star: 1, items: [] };
+  shop[i] = null;
+  merge();
+  units.length = TOTAL;
+  render();
+}
+
+/* ---------- 等級與回合 ---------- */
+function gainExp(amount) {
+  if (level === MAX_LEVEL) return;
+  exp += amount;
+  while (level < MAX_LEVEL && exp >= EXP_NEED[level - 1]) {
+    exp -= EXP_NEED[level - 1];
+    level++;
+  }
+  if (level === MAX_LEVEL) exp = 0;
+}
+
+function buyExp() {
+  if (gold < expCost() || level === MAX_LEVEL) return;
+  gold -= expCost();
+  gainExp(EXP_GAIN);
+  render();
+}
+
+/* ---------- 戰鬥 ---------- */
+const MOVE_TIME = 0.4;           // 角色移動到下一格固定花的秒數
+const MANA_PER_ATTACK = 10;      // 每次普攻獲得的魔力
+const BATTLE_DELAY = 1;          // 戰鬥開始後等這麼多秒才開始行動
+const BULLET_RANGE = 3;          // 攻擊距離達到這麼多格的角色，普攻改成發射子彈
+const BULLET_SPEED = 6 * W;      // 子彈速度：0.5 秒移動三格
+const SKILL_DELAY = 0.3;         // 普攻後魔力滿了，到釋放技能之間的間隔秒數
+const RESULT_DELAY = 2;          // 分出勝負後等待的秒數
+const BATTLE_TIME = 30;          // 戰鬥時間；時間到還沒分出勝負就進入加時賽
+const OVERTIME = 15;             // 加時賽：全體吸血效果減半，每 0.5 秒增傷 +5%；加時賽也結束就算戰敗
+const FLOAT_LIFE = 0.9;          // 傷害數字停留秒數
+const FLOAT_STAGGER = 0.4;       // 同一角色在這段時間內連續跳出的數字會錯開位置
+const SHOT_LIFE = 0.15;          // 攻擊線停留秒數
+const BAR_W = 48;                // 血條、魔力條寬度
+const DEFENSE_TIERS = [0.5, 0.4, 0.3, 0.2, 0.1];   // 每 25 點防禦為一階，每點減少的傷害 %
+const DEFENSE_TAIL = 0.05;       // 125 點之後每點減少的傷害 %
+
+// 每個格子相鄰的 6 個格子（奇數排右移半格，所以上下排的相鄰欄位不同）
+const NEIGHBORS = Array.from({ length: ROWS * COLS }, (_, cell) => {
+  const row = Math.floor(cell / COLS);
+  const shift = row % 2;
+  return [[0, -1], [0, 1], [-1, shift - 1], [-1, shift], [1, shift - 1], [1, shift]]
+    .map(([dr, dc]) => [row + dr, cell % COLS + dc])
+    .filter(([r, c]) => r >= 0 && r < ROWS && c >= 0 && c < COLS)
+    .map(([r, c]) => r * COLS + c);
+});
+
+// 兩格之間的格數（轉成立方座標計算）
+function distance(a, b) {
+  const cube = cell => {
+    const row = Math.floor(cell / COLS);
+    const x = cell % COLS - (row - (row & 1)) / 2;
+    return [x, -x - row, row];
+  };
+  const [ax, ay, az] = cube(a);
+  const [bx, by, bz] = cube(b);
+  return Math.max(Math.abs(ax - bx), Math.abs(ay - by), Math.abs(az - bz));
+}
+
+// 防禦點數換算成減少的傷害 %
+function defenseReduction(points) {
+  points = Math.max(0, points);          // 被竊取到負數時當作 0
+  let reduction = 0;
+  for (const tier of DEFENSE_TIERS) {
+    const part = Math.min(points, 25);
+    reduction += part * tier;
+    points -= part;
+  }
+  return reduction + points * DEFENSE_TAIL;
+}
+
+const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+
+// combat：戰鬥中的狀態，沒在戰鬥時是 null
+let combat = null;
+
+function makeFighter(side, cell, unit, tiers = synergyTiers()) {
+  const stats = side === 'ally' ? allyStats(unit) : statsOf(unit);
+  const { synergies } = TYPES[unit.card.type];
+  return {
+    side, unit, stats, hp: stats.hp, shields: [], get shield() { return this.shields.reduce((sum, seg) => sum + seg.v, 0); }, mana: TYPES[unit.card.type].startMana ?? 0, cell, ...centerOf(cell), move: null, target: null, nextAttack: 0, cast: null, dead: false,
+    items: [...(unit.items ?? [])], fx: {}, drones: [], stunUntil: 0, invulUntil: 0, hitBy: new Map(),
+    syn: side === 'ally' ? Object.fromEntries(synergies.map(id => [id, tiers[id] ?? 0])) : {},   // 這個角色所屬羈絆的階段
+    ...(unit.tree ? { tree: true, summon: true } : {}),                                          // 大樹：不算角色，不行動
+    noLockUntil: TYPES[unit.card.type].job === '刺客' ? BATTLE_DELAY + 1 : 0,   // 刺客：開戰第一秒不會被鎖定
+  };
+}
+
+// 敵人的定位決定穿什麼裝備：坦克穿防禦與生命、法系穿魔攻與魔力、其餘穿物攻與攻速暴擊
+const ROLE_OF = {};
+['盾兵', '相撲選手', '獸人', '時間掌控者'].forEach(type => ROLE_OF[type] = 'tank');
+['魔法師', '吟唱者', '魔術師', '念力者', '空間制裁者', '召喚師', '死靈法師', '牧師', '馴獸師', '廚師'].forEach(type => ROLE_OF[type] = 'magic');
+const ROLE_WEIGHTS = {
+  phys: { physAtk: 3, speedPct: 2, crit: 1.5, critDamage: .5, lifesteal: 1, damageUp: 1, hp: .02, def: .2 },
+  magic: { magicAtk: 3, manaRegen: 3, speedPct: 1, manaPct: .3, hp: .02, mdef: .2 },
+  tank: { hp: .05, def: .5, mdef: .5, hpPct: 1, damageDown: 1 },
+};
+function itemScore(id, role) {
+  const weights = ROLE_WEIGHTS[role];
+  return Object.entries(ITEMS[id].stats).reduce((sum, [key, value]) => sum + (weights[key] ?? 0) * value, 0);
+}
+// 這個定位適合的裝備：分數不低的前幾名（基礎裝備和高級裝備各自比較）
+function fitItems(ids, role) {
+  const best = Math.max(...ids.map(id => itemScore(id, role)));
+  return ids.filter(id => itemScore(id, role) >= best * 0.45);
+}
+
+// 敵人隨階段穿裝備：階段 2 起件數 = 階段 ÷ 2（最多 3 件）；依角色定位挑裝備；
+// 最多只穿一件基礎裝備（第一件才可能是基礎裝，機率 = 1 - (階段 - 3) × 20%），其餘都是高級裝備；唯一裝備不重複
+function enemyItems(type) {
+  const role = ROLE_OF[type] ?? 'phys';
+  const items = [];
+  for (let i = 0; i < Math.min(MAX_ITEMS, Math.floor(stage / 2)); i++) {
+    const basic = i === 0 && Math.random() >= (stage - 3) * 0.2;
+    const fit = fitItems((basic ? BASIC_IDS : ADVANCED_IDS).filter(id => !ITEMS[id].unique || !items.includes(id)), role);
+    const fresh = fit.filter(id => !items.includes(id));      // 盡量不要穿重複的裝備
+    const pool = fresh.length ? fresh : fit;
+    items.push(pool[randInt(0, pool.length - 1)]);
+  }
+  return items;
+}
+
+// 敵人依攻擊距離站位：近戰站最前排（第 3 排），距離越遠站越後面；那一排滿了就往附近的排補
+const ROW_BY_RANGE = range => range <= 1 ? 3 : range === 2 ? 2 : range === 3 ? 1 : 0;
+function placeByRange(cards) {   // 回傳每張卡的格子編號（同一張卡可能出現多次，用順序對應）
+  const free = Array.from({ length: 4 }, (_, row) => shuffled(Array.from({ length: COLS }, (_, col) => row * COLS + col)));
+  const cells = [];
+  for (const i of cards.map((_, i) => i).sort((a, b) => TYPES[cards[b].type].stats.range - TYPES[cards[a].type].stats.range)) {
+    const want = ROW_BY_RANGE(TYPES[cards[i].type].stats.range);
+    const rows = [0, 1, 2, 3].filter(row => free[row].length).sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || (want >= 2 ? a - b : b - a));
+    cells[i] = free[rows[0]].pop();
+  }
+  return cells;
+}
+
+// 敵方依階段變強：數量、星級與體質倍率都隨階段增加。野怪放在靠近中線的前兩排；對戰的敵人隨機抽角色，史詩和傳奇最高 2 星
+function spawnEnemies() {
+  const make = (card, cell, star, scale) => makeFighter('enemy', cell, { card, star, scale, items: enemyItems(card.type) });
+  const scale = 1 + 0.15 * (stage - 1);
+  if (roundInfo().kind === 'monster') {
+    const n = stage === 1 ? round + 1 : Math.min(12, stage + 4);
+    const cells = shuffled([2, 3].flatMap(row => Array.from({ length: COLS }, (_, col) => row * COLS + col))).slice(0, n);
+    return cells.map(cell => make(MONSTER_CARD, cell, 1, scale));
+  }
+  const total = Math.min(14, 1 + stage + Math.floor(round / 2));
+  const star = quality => {
+    const high = Math.min(quality >= 3 ? 2 : MAX_STAR, Math.ceil(stage / 2));
+    return randInt(Math.min(high, Math.max(1, Math.ceil(stage / 2) - 1)), high);
+  };
+  const card = () => {                           // 階段越高，越容易出現高品質角色
+    const quality = pickWeighted(ODDS[Math.min(MAX_LEVEL, stage + 2) - 1]);
+    const group = CARDS.filter(c => c.quality === quality);
+    return group[randInt(0, group.length - 1)];
+  };
+  const cards = Array.from({ length: total }, card);
+  const cells = placeByRange(cards);
+  return cards.map((c, i) => make(c, cells[i], star(c.quality), scale));
+}
+
+// 敵人掉落（一組）：60% 金幣（3~8，階段越高越多）、20% 一顆角色球（兩個隨機角色，品質依 DROP_UNIT_ODDS）、
+// 20% 裝備（90% 基礎裝、10% 高級裝）；掉裝備時，30% 額外一顆拆除器、15% 額外一顆重鑄器，擇一
+function rollDrop() {
+  const roll = Math.random();
+  if (roll < DROP_GOLD) {
+    const low = 3 + Math.floor((stage - 1) * 3 / 7);
+    return [{ type: 'gold', amount: randInt(low, low + 2) }];
+  }
+  if (roll < DROP_GOLD + DROP_UNIT) return [{ type: 'unit', units: [0, 1].map(() => ({ card: randomCard(pickWeighted(DROP_UNIT_ODDS)), star: 1 })) }];
+  const pool = Math.random() < DROP_ADV ? ADVANCED_IDS : BASIC_IDS;
+  const rewards = [{ type: 'item', id: pool[randInt(0, pool.length - 1)] }];
+  const bonus = Math.random();
+  if (bonus < DROP_REMOVER) rewards.push({ type: 'item', id: 'remover' });
+  else if (bonus < DROP_REMOVER + DROP_REFORGER) rewards.push({ type: 'item', id: 'reforger' });
+  return rewards;
+}
+
+function startBattle() {
+  if (inBattle || gameOver || !boardCount()) return;
+  inBattle = true;
+  // 我方場地第 i 格 = 格子編號 BOARD_SIZE + i
+  const tiers = synergyTiers();                      // 羈絆階段在開戰時就定下來
+  const allies = units.slice(0, BOARD_SIZE).flatMap((unit, i) => unit ? [makeFighter('ally', BOARD_SIZE + i, unit, tiers)] : []);
+  const fighters = [...allies, ...spawnEnemies()];
+  combat = { fighters, occupied: new Map(fighters.map(f => [f.cell, f])), bullets: [], clock: 0, last: performance.now(), result: null, endAt: 0, effects: [], nextDetail: 0,
+    started: false, timers: [], burnUntil: 0, loss: 0, shift: 0, swords: [], smoke: null, timeStop: null, tiers,
+    summonUp: [0, 20, 50, 50][tiers['戰寵'] ?? 0] };
+  fighters.forEach(buildFighterView);
+  // 每回合必掉一顆獎勵球，45% 再掉第二顆；事先分給不同的敵人，該敵人死亡時才掉出來
+  const foes = shuffled(fighters.filter(f => f.side === 'enemy'));
+  const drops = Array.from({ length: Math.random() < DROP2 ? 2 : 1 }, rollDrop);
+  if (roundInfo().kind === 'monster') drops.push([{ type: 'gold', amount: wildGold() }]);   // 野怪關額外再掉一份金幣
+  drops.forEach((rewards, i) => { (foes[i % foes.length].drops ??= []).push(...rewards); });
+  combat.frame = requestAnimationFrame(battleFrame);
+  render();
+}
+
+const fighterHtml = f => unitShape(f.unit.card, f.unit.star) + itemsSvg(f.items) + (TYPES[f.unit.card.type].ghost ? '' :
+    `<rect x="${-BAR_W / 2}" y="24" width="${BAR_W}" height="7" fill="#111"/>` +
+    `<rect class="hp" x="${-BAR_W / 2}" y="24" height="7" fill="${f.side === 'ally' ? '#4ade5f' : '#e0453f'}"/>` +
+    `<rect class="shield" y="24" height="7" fill="#fff"/>` +
+    `<rect x="${-BAR_W / 2}" y="32" width="${BAR_W}" height="4" fill="#111"/>` +
+    `<rect class="mana" x="${-BAR_W / 2}" y="32" height="4" fill="#3d8bff"/>`);
+
+function bindFighterBars(f) {
+  f.hpBar = f.view.querySelector('.hp');
+  f.manaBar = f.view.querySelector('.mana');
+  f.shieldBar = f.view.querySelector('.shield');
+}
+
+function buildFighterView(f, index) {
+  f.view = svgEl('g', { class: 'unit', 'data-fighter': index });
+  f.view.innerHTML = fighterHtml(f);
+  bindFighterBars(f);
+  fightLayer.append(f.view);
+  drawFighter(f);
+}
+
+// 移動中的角色在兩格中心之間平順滑動
+function drawFighter(f) {
+  const from = centerOf(f.cell);
+  const to = f.move ? centerOf(f.move.to) : from;
+  const progress = f.move ? f.move.t / f.move.dur : 0;
+  f.x = from.x + (to.x - from.x) * progress;
+  f.y = from.y + (to.y - from.y) * progress;
+  f.view.setAttribute('transform', `translate(${f.x},${f.y})${f.summon && !f.tree ? ' scale(.75)' : ''}`);   // 召喚物小一點
+  if (f.hpBar) {
+    const total = Math.max(f.stats.hp, f.hp + f.shield);   // 生命加護盾超過最大生命時，整條血條按總量縮放
+    f.hpBar.setAttribute('width', BAR_W * f.hp / total);
+    f.shieldBar.setAttribute('x', -BAR_W / 2 + BAR_W * f.hp / total);
+    f.shieldBar.setAttribute('width', BAR_W * f.shield / total);
+    f.manaBar.setAttribute('width', f.stats.mana ? BAR_W * f.mana / f.stats.mana : 0);
+  }
+  f.drones.forEach((el, i) => {            // 無人機繞著裝備者轉
+    const angle = combat.clock * 3 + i * 2 * Math.PI / f.drones.length;
+    el.setAttribute('cx', f.x + 34 * Math.cos(angle));
+    el.setAttribute('cy', f.y - 6 + 22 * Math.sin(angle));
+  });
+}
+
+// 移動超過一半就當作已經在下一格
+const cellOf = f => f.move && f.move.t >= f.move.dur / 2 ? f.move.to : f.cell;
+
+// 最近的敵人：先比格數，格數一樣再比實際距離
+function nearestEnemy(f, skip = null) {
+  let best = null;
+  let bestKey = Infinity;
+  for (const e of combat.fighters) {
+    if (e.dead || e.side === f.side || e === skip || !lockable(e)) continue;
+    const key = distance(f.cell, cellOf(e)) * 1000 + Math.hypot(e.x - f.x, e.y - f.y);
+    if (key < bestKey) [best, bestKey] = [e, key];
+  }
+  return best;
+}
+
+// 戰狼不佔用格子：可以和其他角色站在同一格（離開時只清掉自己的佔用）
+const solid = f => !TYPES[f.unit.card.type].ghost;
+const occupy = (cell, f) => { if (solid(f)) combat.occupied.set(cell, f); };
+const vacate = (cell, f) => { if (combat.occupied.get(cell) === f) combat.occupied.delete(cell); };
+
+// 往目標走的下一格：只走空格（passThrough：戰狼可以穿過有人的格子），找最短路線到「離目標在攻擊距離內」的空格；走不到就回傳 null
+function nextStep(from, targetCell, range, passThrough = false) {
+  const prev = new Map([[from, null]]);
+  const queue = [from];
+  for (const cell of queue) {
+    if (cell !== from && distance(cell, targetCell) <= range) {
+      let step = cell;
+      while (prev.get(step) !== from) step = prev.get(step);
+      return step;
+    }
+    for (const next of NEIGHBORS[cell]) {
+      if (prev.has(next) || (!passThrough && combat.occupied.has(next))) continue;
+      prev.set(next, cell);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+// 站定時的行動：鎖定目標 → 在攻擊距離內就攻擊，否則往目標走一格
+function think(f) {
+  if (f.channel) {                       // 吟唱中：時間到才釋放，被暈眩也不會打斷
+    if (combat.clock < f.channel.until) return;
+    const { done } = f.channel;
+    f.channel = null;
+    done();
+    f.nextAttack = combat.clock + 1 / attackSpeed(f);
+    return;
+  }
+  if (combat.clock < f.stunUntil) return;   // 暈眩、不可行動
+  if (f.spy) return spyStep(f);
+  if (f.cast) {                          // 等待釋放技能：這段時間不移動也不普攻
+    if (combat.clock < f.cast.at) return;
+    f.mana = 0;
+    castSkill(f, f.cast.target);
+    f.cast = null;
+    f.nextAttack = combat.clock + 1 / attackSpeed(f);   // 放完技能後才重新計算下一次普攻
+    return;
+  }
+  const { range } = f.stats;
+  // 目標死亡、無法指定或超過攻擊距離一格以上才換目標，否則一直追擊
+  if (!f.target || f.target.dead || !lockable(f.target) || distance(f.cell, cellOf(f.target)) > range + 1) {
+    const old = f.target;
+    f.target = nearestEnemy(f);
+    if (f.target && f.target !== old && has(f, 'lightSet')) f.fx.agileAt = combat.clock, f.fx.rush = true;   // 輕盈套裝：鎖定新目標
+  }
+  if (!f.target) return;
+
+  const targetCell = cellOf(f.target);
+  if (distance(f.cell, targetCell) <= range) {
+    f.fx.rush = false;
+    if (combat.clock >= f.nextAttack) attack(f);
+    return;
+  }
+  if (combat.clock < (f.rootUntil ?? 0)) return;          // 黃金騎士 3 星：技能後待在原地
+  const next = nextStep(f.cell, targetCell, range, !solid(f));
+  if (next !== null) {
+    f.move = { to: next, t: 0, dur: f.fx.rush || f.fx.night ? MOVE_TIME / 2 : MOVE_TIME };   // 快速移動 = 跑速兩倍
+    occupy(next, f);
+  }
+}
+
+// 每格固定 0.4 秒；走完一格馬上接著下一個行動，時間不浪費所以不會一頓一頓
+function advance(f, dt) {
+  if (f.tree) return;                    // 大樹不會移動也不會攻擊
+  let left = dt;
+  for (let i = 0; i < 4; i++) {
+    if (f.move) {
+      const need = f.move.dur - f.move.t;
+      if (left < need) {
+        f.move.t += left;
+        return;
+      }
+      left -= need;
+      vacate(f.cell, f);
+      f.cell = f.move.to;
+      f.move = null;
+    }
+    think(f);
+    if (!f.move) return;
+  }
+}
+
+// 傷害來源：呼叫 hit 之前立刻設定，hit 一進來就取走並清掉（連帶的額外傷害，例如穿甲彈、裝備效果，就不會被算成同一個來源）
+// 'basic' 角色普攻、'skill' 角色技能；其他（裝備、增幅裝置、額外傷害）是 null。坦克職業只看這個來源
+let dmgSource = null;
+function attack(f) {
+  const target = f.target;
+  const crit = Math.random() * 100 < f.stats.crit;
+  const raw = f.stats.atk * (crit ? f.stats.critDamage / 100 : 1);
+  if (f.fx.clown) {                                     // 小丑：強化的普攻改成範圍傷害
+    const value = f.fx.clown;
+    f.fx.clown = 0;
+    for (const e of foesOf(f).filter(e => distance(cellOf(target), cellOf(e)) <= 1)) {
+      dmgSource = 'basic';
+      hit(f, e, value, e.hp > e.stats.hp * 0.6 ? 'true' : 'phys', false, false);
+    }
+    pulse(target, 1, EFFECT_COLORS.phys);
+  } else if (f.fx.whirl > 0) {                          // 部落勇士：普攻改成對周圍造成傷害
+    f.fx.whirl--;
+    area(f, f.cell, 1, raw, 'phys', { crit, source: 'basic' });
+  } else deal(f, target, raw, 'phys', crit, { source: 'basic' });
+  const lance = f.shields.find(seg => seg.lance);       // 騎士：護盾存在期間，普攻對直線 2 格造成傷害
+  if (lance) lanceStrike(f, target, lance.lance);
+  if (combat.clock < (f.fx.frenzyUntil ?? 0)) heal(f, f.fx.frenzyHeal);   // 獸人：狂熱期間每次普攻恢復生命
+  onAttack(f, crit);
+  const archer = synTier(f, '射手');                    // 射手羈絆：每次普攻攻速提升，最多 5 層
+  if (archer && (f.fx.archer ?? 0) < 5) {
+    f.fx.archer = (f.fx.archer ?? 0) + 1;
+    f.fx.speedPct = (f.fx.speedPct ?? 0) + [3, 8, 15][archer - 1];
+  }
+  gainMana(f, MANA_PER_ATTACK + 5 * count(f, 'magicHat'));
+  if (f.stats.mana && SKILLS[f.unit.card.type] && f.mana >= f.stats.mana) f.cast = { at: combat.clock + SKILL_DELAY, target };   // 魔力滿了，間隔後釋放技能
+  else f.nextAttack = has(f, 'machineBow') && Math.random() < 0.15 ? combat.clock : combat.clock + 1 / attackSpeed(f);   // 機械弓：連射 = 無視冷卻馬上再次普攻
+  if (f.attacksLeft && --f.attacksLeft === 0) removeFighter(f);   // 戰狼：攻擊指定次數後消失
+}
+
+// 遠程角色的普攻與技能傷害：發射子彈追著目標飛，到了才造成傷害；目標在途中死亡，子彈就消失
+const isRanged = f => f.stats.range >= BULLET_RANGE;
+
+// opts.onHit：命中後（目標還活著才會命中）執行；其餘見 launch
+function deal(from, to, raw, kind, crit, opts = {}) {
+  if (isRanged(from)) launch(from, to, raw, kind, crit, opts);
+  else if (!to.dead && !untargetable(to)) {
+    dmgSource = opts.source ?? null;
+    hit(from, to, raw, kind, crit, true, opts.pen);
+    opts.onHit?.(to);
+  }
+}
+
+// 子彈外型：圓形（遠程普攻與技能、無人機）、橢圓形（能量炮）、箭矢（魔法弓）；朝移動方向旋轉
+function bulletShape(kind, shape, small, tint) {
+  const color = tint ?? EFFECT_COLORS[kind];
+  if (shape === 'ellipse') return svgEl('ellipse', { rx: 18, ry: 9, fill: color, stroke: '#111', 'stroke-width': 3 });
+  if (shape === 'arrow') {
+    const el = svgEl('g', {});
+    el.innerHTML = `<line x1="-22" x2="8" stroke="#111" stroke-width="8" stroke-linecap="round"/><line x1="-22" x2="8" stroke="${color}" stroke-width="4" stroke-linecap="round"/>` +
+      `<polygon points="6,-9 24,0 6,9" fill="${color}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>` +
+      `<path d="M-22 0L-30 -7M-22 0L-30 7" stroke="#111" stroke-width="3" stroke-linecap="round"/>`;
+    return el;
+  }
+  return svgEl('circle', { r: small ? 6 : 8, fill: color, stroke: '#111', 'stroke-width': 3 });
+}
+
+function placeBullet(bullet) {
+  const { el, x, y, to, shape } = bullet;
+  if (shape === 'circle') {
+    el.setAttribute('cx', x);
+    el.setAttribute('cy', y);
+  } else {
+    el.setAttribute('transform', `translate(${x},${y}) rotate(${Math.atan2(to.y - y, to.x - x) * 180 / Math.PI})`);
+  }
+}
+
+// 發射子彈：追蹤目標，抵達時才造成傷害。發射的角色死亡後子彈依然存在；
+// 一般子彈（圓形）的目標先死亡就轉向最近的新目標，沒有目標才消失；特殊子彈（能量炮、魔法弓的箭）會直線飛到原位置後消失
+// onHit：命中目標後執行；pen：無視這個比例的防禦；color：改變子彈顏色
+function launch(from, to, raw, kind, crit, { shape = 'circle', x = from.x, y = from.y, drone = false, onHit, pen, color, source = null } = {}) {
+  const el = bulletShape(kind, shape, drone, color);
+  effectLayer.append(el);
+  const bullet = { from, to, raw, kind, crit, el, x, y, shape, onHit, pen, source };
+  placeBullet(bullet);
+  combat.bullets.push(bullet);
+}
+
+// 穿透子彈：朝 aim 的方向直線飛出場外，穿過的每個敵人各受一次傷害；每穿過一個敵人傷害 -decay（最低 floor 倍）
+function launchLine(from, aim, raw, kind, { shape = 'ellipse', pen = 0, decay = 0, floor = 1 } = {}) {
+  const length = Math.hypot(aim.x - from.x, aim.y - from.y) || 1;
+  const line = { ux: (aim.x - from.x) / length, uy: (aim.y - from.y) / length, hit: new Set(), pen, decay, floor };
+  const bullet = { from, raw, kind, crit: false, el: bulletShape(kind, shape, false), x: from.x, y: from.y, shape, line, to: aim };
+  effectLayer.append(bullet.el);
+  placeBullet(bullet);
+  combat.bullets.push(bullet);
+}
+
+function moveLine(bullet, dt) {
+  const { from, line } = bullet;
+  bullet.x += line.ux * BULLET_SPEED * dt;
+  bullet.y += line.uy * BULLET_SPEED * dt;
+  bullet.to = { x: bullet.x + line.ux * 100, y: bullet.y + line.uy * 100 };
+  for (const e of combat.fighters) {
+    if (e.dead || e.side === from.side || line.hit.has(e) || untargetable(e) || Math.hypot(e.x - bullet.x, e.y - bullet.y) > W * 0.5) continue;
+    line.hit.add(e);
+    skillHit(from, e, bullet.raw * Math.max(line.floor, 1 - line.decay * (line.hit.size - 1)), bullet.kind, false, line.pen);
+  }
+  if (bullet.x < -W || bullet.x > BOARD_W + W || bullet.y < -R || bullet.y > BOARD_H + R) {
+    bullet.el.remove();
+    return false;
+  }
+  placeBullet(bullet);
+  return true;
+}
+
+function moveBullets(dt) {
+  const flying = combat.bullets;
+  combat.bullets = [];                   // 命中時發射的新子彈（彈射）放進新的陣列
+  combat.bullets.push(...flying.filter(bullet => {
+    const { from, el } = bullet;
+    if (bullet.line) return moveLine(bullet, dt);
+    if (bullet.to.dead && bullet.shape === 'circle') {
+      let best = null;
+      for (const e of combat.fighters) {
+        if (e.dead || e.side === from.side || untargetable(e)) continue;
+        if (!best || Math.hypot(e.x - bullet.x, e.y - bullet.y) < Math.hypot(best.x - bullet.x, best.y - bullet.y)) best = e;
+      }
+      if (!best) {
+        el.remove();
+        return false;
+      }
+      bullet.to = best;
+    }
+    const { to } = bullet;
+    const dx = to.x - bullet.x;
+    const dy = to.y - bullet.y;
+    const dist = Math.hypot(dx, dy);
+    const step = BULLET_SPEED * dt;
+    if (dist > step) {
+      bullet.x += dx / dist * step;
+      bullet.y += dy / dist * step;
+      placeBullet(bullet);
+      return true;
+    }
+    el.remove();
+    if (!to.dead) {
+      dmgSource = bullet.source;
+      hit(from, to, bullet.raw, bullet.kind, bullet.crit, false, bullet.pen);
+      bullet.onHit?.(to);
+    }
+    return false;
+  }));
+}
+
+/* ----- 角色技能 ----- */
+// 技能數值 = 該星級基礎值（base 是 1/2/3 星的陣列，或固定數字）+ 物攻、魔攻、生命 × 比例（bonus）
+// label 是詳情算式的名稱，kind 決定數字顏色，unit 是算式裡數字後面的單位
+const sv = (label, kind, base, bonus, unit = '') => ({ label, kind, base, bonus, unit });
+// 精靈女王：每 20% 額外攻速多發射 1 隻箭矢（額外攻速＝目前攻速比這個星級的基礎攻速多幾 %）
+const extraArrows = (star, stats) => Math.floor(Math.max(0, (stats.speed / statsOf({ card: { type: '精靈女王' }, star }).speed - 1) * 100 + 1e-9) / 20);
+const keepDecimals = ({ unit, label }) => unit === '秒' || label === '持續時間';   // 秒數保留小數，其他數值四捨五入
+const valueOf = (spec, star, stats) => {
+  const { base, bonus = {}, calc } = spec;
+  if (calc) return calc(star, stats);
+  const value = (Array.isArray(base) ? base[star - 1] : base) + Object.entries(bonus).reduce((sum, [key, ratio]) => sum + stats[key] * ratio, 0);
+  return keepDecimals(spec) ? value : Math.round(value);
+};
+const skillValues = (type, star, stats) => Object.fromEntries(Object.entries(SKILLS[type].v).map(([key, spec]) => [key, valueOf(spec, star, stats)]));
+
+const foesOf = f => combat.fighters.filter(e => !e.dead && e.side !== f.side && lockable(e));
+const friendsOf = f => combat.fighters.filter(a => !a.dead && a.side === f.side && !a.summon);   // 友軍不含召喚物
+const after = (seconds, fn) => combat.timers.push({ at: combat.clock + seconds, fn });
+const buff = (f, key, amount, seconds) => { f.stats[key] += amount; after(seconds, () => { f.stats[key] -= amount; }); };
+// 角色對自己施加有持續時間的增益時，增益期間無法恢復魔力（騎士是護盾存在期間）
+const lockMana = (f, seconds) => { f.manaLockUntil = Math.max(f.manaLockUntil ?? 0, combat.clock + seconds); };
+function gainMana(f, amount) {
+  const locked = combat.clock < (f.manaLockUntil ?? 0) || f.shields.some(seg => seg.lance);   // 騎士：護盾存在期間也無法恢復魔力
+  if (!locked) f.mana = Math.min(f.stats.mana, f.mana + amount);
+}
+const speedBuff = (f, pct, seconds) => { f.fx.speedPct = (f.fx.speedPct ?? 0) + pct; after(seconds, () => { f.fx.speedPct -= pct; }); };
+const stillTarget = (f, t) => t && !t.dead && lockable(t) ? t : nearestEnemy(f);   // 原目標還能打就打它，否則最近的敵人
+const nearestTo = (list, p) => list.reduce((best, e) => !best || Math.hypot(e.x - p.x, e.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? e : best, null);
+
+// 擴散的圈圈
+function pulse(at, radius, color) {
+  const el = svgEl('circle', { cx: at.x, cy: at.y, fill: color, 'fill-opacity': 0.18, stroke: color, 'stroke-width': 4 });
+  addEffect(el, 0.35, (c, p) => {
+    c.setAttribute('r', W * (radius + 0.5) * (0.5 + 0.5 * p));
+    c.setAttribute('opacity', 1 - p);
+  });
+}
+
+// 對 cell 周圍 radius 格內的敵人造成傷害
+// skill：技能傷害，每個敵人各自判斷暴擊；其餘（普攻的範圍傷害）用傳進來的 crit
+function area(f, cell, radius, value, kind, { skip = null, crit = false, skill = false, source = null } = {}) {
+  pulse(centerOf(cell), radius, EFFECT_COLORS[kind]);
+  for (const e of foesOf(f)) {
+    if (e === skip || distance(cell, cellOf(e)) > radius) continue;
+    if (skill) skillHit(f, e, value, kind, false);
+    else {
+      dmgSource = source;
+      hit(f, e, value, kind, crit, false);
+    }
+  }
+}
+
+// 技能的單體傷害（遠程角色變成子彈）；重錘、原子魔杖：技能可以暴擊
+// 技能的每一段傷害各自判斷暴擊：skillRoll 回傳 [暴擊後的傷害, 有沒有暴擊]
+const skillCrit = f => (has(f, 'hammer') || has(f, 'atomWand')) && Math.random() * 100 < f.stats.crit;
+function skillRoll(f, value) {
+  const crit = skillCrit(f);
+  return [crit ? value * f.stats.critDamage / 100 : value, crit];
+}
+function skillHit(f, to, value, kind, flash = true, pen = 0) {
+  const [raw, crit] = skillRoll(f, value);
+  dmgSource = 'skill';
+  hit(f, to, raw, kind, crit, flash, pen);
+}
+function skillLaunch(f, to, value, kind, opts) { const [raw, crit] = skillRoll(f, value); launch(f, to, raw, kind, crit, { ...opts, source: 'skill' }); }
+function strike(f, to, value, kind, opts) {
+  const [raw, crit] = skillRoll(f, value);
+  deal(f, to, raw, kind, crit, { ...opts, source: 'skill' });
+}
+
+function giveShield(f, amount, extra) {
+  const value = Math.round(amount);
+  addShield(f, value, false, extra);
+  addFloat(f, `+${value}`, EFFECT_COLORS.shield, false);
+}
+
+// 離 cell 最近的 n 個空格
+function freeCellsNear(cell, n) {
+  const seen = new Set([cell]);
+  const queue = [cell];
+  const free = [];
+  for (const c of queue) {
+    for (const next of shuffled(NEIGHBORS[c])) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(next);
+      if (!combat.occupied.has(next)) free.push(next);
+    }
+    if (free.length >= n) break;
+  }
+  return free.slice(0, n);
+}
+
+// 瞬間移到另一格
+function relocate(f, cell) {
+  vacate(f.cell, f);
+  if (f.move) vacate(f.move.to, f);
+  Object.assign(f, { move: null, cell }, centerOf(cell));
+  occupy(cell, f);
+}
+
+// 在 dur 秒內滑到另一格（位移、被擊退）
+function glide(f, cell, dur) {
+  if (f.move) {
+    vacate(f.cell, f);
+    f.cell = f.move.to;
+  }
+  f.move = { to: cell, t: 0, dur };
+  occupy(cell, f);
+}
+
+// 召喚：在 owner 身邊的空格放 n 個召喚物，體質用 over 覆蓋、extra 是額外屬性；召喚者死亡時召喚物一併死亡
+function summon(owner, type, over, n, extra) {
+  const around = shuffled(NEIGHBORS[owner.cell]);
+  const cells = TYPES[type].ghost ? Array.from({ length: n }, (_, i) => around[i % around.length]) : freeCellsNear(owner.cell, n);   // 戰狼不佔格，直接站在身邊
+  for (const cell of cells) {
+    const s = makeFighter(owner.side, cell, { card: { type, quality: 0 }, star: 0, items: [] });
+    s.stats = { ...COMMON_STATS, ...TYPES[type].stats };
+    const mul = starMul(owner.unit.star);               // 召喚者升星，召喚物也跟著提升（只增加生命和攻擊）
+    for (const key of ['hp', 'atk']) s.stats[key] = Math.round(s.stats[key] * mul);
+    Object.assign(s.stats, over);
+    Object.assign(s, { hp: s.stats.hp, summon: true, owner, ...extra });
+    occupy(cell, s);
+    combat.fighters.push(s);
+    buildFighterView(s, combat.fighters.length - 1);
+  }
+}
+
+// 間諜：不可指定、快速移動到物攻最高的敵軍旁，到了才攻擊
+function spyStep(f) {
+  const spy = f.spy;
+  const end = () => {
+    f.spy = null;
+    f.invulUntil = 0;
+    f.nextAttack = combat.clock + 1 / attackSpeed(f);
+  };
+  let prey = spy.prey && !spy.prey.dead && lockable(spy.prey) ? spy.prey : null;
+  prey ??= foesOf(f).reduce((best, e) => !best || e.stats.physAtk > best.stats.physAtk ||
+    (e.stats.physAtk === best.stats.physAtk && e.stats.atk > best.stats.atk) ? e : best, null);
+  spy.prey = prey;
+  if (!prey) return end();
+  if (distance(f.cell, cellOf(prey)) <= 1) {
+    skillHit(f, prey, spy.v.dmg, 'phys');
+    takeStat(f, prey, 'physAtk', spy.v.steal);
+    f.target = prey;
+    return end();
+  }
+  const next = nextStep(f.cell, cellOf(prey), 1);
+  if (next !== null) {
+    f.move = { to: next, t: 0, dur: MOVE_TIME / 3 };   // 快速移動
+    occupy(next, f);
+  }
+}
+
+// 騎士：普攻時，對朝目標方向的直線 2 格造成傷害
+function lanceStrike(f, target, value) {
+  const length = Math.hypot(target.x - f.x, target.y - f.y) || 1;
+  const ux = (target.x - f.x) / length;
+  const uy = (target.y - f.y) / length;
+  const el = svgEl('line', { x1: f.x, y1: f.y, x2: f.x + ux * 2 * W, y2: f.y + uy * 2 * W, stroke: '#ffd9a0', 'stroke-width': 10, 'stroke-linecap': 'round' });
+  addEffect(el, SHOT_LIFE * 2, (line, p) => line.setAttribute('opacity', 1 - p));
+  for (const e of foesOf(f)) {
+    const px = e.x - f.x;
+    const py = e.y - f.y;
+    const along = px * ux + py * uy;
+    if (along > 0 && along <= 2.2 * W && Math.abs(px * uy - py * ux) <= 0.45 * W) skillHit(f, e, value, 'phys', false);
+  }
+}
+
+// 念力者：把 e 往遠離施放者的方向擊退 steps 格；路徑上有其他敵軍就撞上，雙方都受傷並暈眩
+function knockback(f, e, steps, damage) {
+  const dx = e.x - f.x;
+  const dy = e.y - f.y;
+  const start = cellOf(e);
+  let cell = start;
+  for (let i = 0; i < steps; i++) {
+    const here = centerOf(cell);
+    const next = NEIGHBORS[cell].find(c => {
+      const p = centerOf(c);
+      return ((p.x - here.x) * dx + (p.y - here.y) * dy) / (Math.hypot(p.x - here.x, p.y - here.y) * Math.hypot(dx, dy)) > 0.8;
+    });
+    if (next === undefined) break;                   // 到場地邊緣
+    const other = combat.occupied.get(next);
+    if (other) {
+      if (other.side !== f.side && !untargetable(other)) for (const x of [e, other]) { skillHit(f, x, damage, 'magic', false); stun(x, 1); }
+      break;
+    }
+    cell = next;
+  }
+  if (cell !== start) glide(e, cell, 0.25);
+}
+
+// 盜賊：竊取 2 物攻、2 魔攻、1 物防、1 魔防或 1 金幣（金幣只有我方偷得到）
+// 竊取：對方有多少偷多少，最多偷 n，對方最低降到 0
+function takeStat(f, e, key, n) {
+  const taken = Math.min(n, Math.max(0, e.stats[key]));
+  e.stats[key] -= taken;
+  f.stats[key] += taken;
+  return taken;
+}
+
+const STEALS = [['physAtk', 2, '物攻'], ['magicAtk', 2, '魔攻'], ['def', 1, '物防'], ['mdef', 1, '魔防'], ['gold', 1, '金幣']];
+function steal(f, e) {
+  const options = f.side === 'ally' ? STEALS : STEALS.slice(0, 4);
+  const [key, n, name] = options[randInt(0, options.length - 1)];
+  if (key === 'gold') {
+    gold += n;
+    renderHud();
+    addFloat(f, `+${n}${name}`, '#fff', false);
+  } else {
+    const taken = takeStat(f, e, key, n);
+    if (taken) addFloat(f, `+${taken}${name}`, '#fff', false);
+  }
+}
+
+// 每個角色的技能：v 是數值，text 是技能說明（{名稱} 換成算好的數字），cast 是釋放時的效果（f 施放者，t 目標，v 算好的數值）
+const SKILLS = {
+  戰士: {
+    v: { dmg: sv('傷害', 'phys', [20, 30, 40], { physAtk: 0.8, magicAtk: 0.1 }) },
+    text: ['對目標造成{dmg}點物理傷害'],
+    cast: (f, t, v) => strike(f, t, v.dmg, 'phys'),
+  },
+  遊俠: {
+    v: { dmg: sv('傷害', 'phys', [5, 15, 25], { physAtk: 0.3 }) },
+    text: ['位移一格並對目標造成{dmg}點物理傷害'],
+    cast(f, t, v) {
+      // 一定會位移到相鄰的空格：優先選還能打到目標的，其中最安全（離最近的敵人最遠、2 格內敵人最少）的
+      const foes = foesOf(f);
+      const danger = c => [Math.min(...foes.map(e => distance(c, cellOf(e)))), -foes.filter(e => distance(c, cellOf(e)) <= 2).length];
+      const reach = c => distance(c, cellOf(t)) <= f.stats.range ? 1 : 0;
+      const spot = shuffled(NEIGHBORS[f.cell].filter(c => !combat.occupied.has(c)))
+        .sort((a, b) => reach(b) - reach(a) || danger(b)[0] - danger(a)[0] || danger(b)[1] - danger(a)[1])[0];
+      if (spot !== undefined) glide(f, spot, 0.15);
+      strike(f, t, v.dmg, 'phys');
+    },
+  },
+  牧師: {
+    v: { heal: sv('每次恢復', 'heal', [4, 6, 10], { magicAtk: 0.2 }) },
+    text: ['為生命最低的友軍進行治療', '每0.25秒恢復{heal}點生命 持續1秒'],
+    cast(f, t, v) {
+      const ally = lowest(friendsOf(f));
+      for (let i = 1; i <= 4; i++) after(0.25 * i, () => { if (!ally.dead) heal(ally, v.heal, f); });
+    },
+  },
+  魔法師: {
+    v: {
+      dmg: sv('傷害', 'magic', [50, 60, 80], { magicAtk: 1.1 }),
+      splash: sv('範圍傷害', 'magic', [25, 30, 40], { magicAtk: 0.55 }),
+    },
+    text: ['對目標造成{dmg}點魔法傷害', '對目標一格內的敵人造成{splash}點魔法傷害'],
+    cast: (f, t, v) => strike(f, t, v.dmg, 'magic', { onHit: e => area(f, cellOf(e), 1, v.splash, 'magic', { skip: e, skill: true }) }),
+  },
+  刺客: {
+    v: { dmg: sv('傷害', 'phys', [30, 45, 60], { physAtk: 1.2 }) },
+    text: ['瞬移至3格內生命最低的敵軍身邊', '造成{dmg}點物理傷害', '擊殺敵軍時再次釋放 傷害為上次的80%'],
+    cast(f, t, v) {
+      const strikeOnce = (value, fallback) => {       // 擊殺就再次釋放：不限次數，每次之間內置 0.2 秒冷卻
+        const prey = lowest(foesOf(f).filter(e => distance(f.cell, cellOf(e)) <= 3)) ?? fallback;
+        if (f.dead || !prey) return;
+        if (distance(f.cell, cellOf(prey)) > 1) {
+          const spot = NEIGHBORS[cellOf(prey)].filter(c => !combat.occupied.has(c)).sort((a, b) => distance(a, f.cell) - distance(b, f.cell))[0];
+          if (spot !== undefined) relocate(f, spot);
+        }
+        skillHit(f, prey, value, 'phys');
+        if (prey.dead) after(0.2, () => strikeOnce(value * 0.8, null));
+      };
+      strikeOnce(v.dmg, t);
+    },
+  },
+  盾兵: {
+    v: {
+      shield: sv('護盾', 'shield', [15, 25, 40], { hp: 0.1 }),
+      dmg: sv('傷害', 'phys', [10, 15, 20], { physAtk: 1 }),
+    },
+    text: ['獲得{shield}點護盾', '對目標造成{dmg}點物理傷害並暈眩1秒'],
+    cast(f, t, v) {
+      giveShield(f, v.shield);
+      strike(f, t, v.dmg, 'phys', { onHit: e => stun(e, 1) });
+    },
+  },
+
+  步槍兵: {
+    v: { speed: sv('攻速', 'true', [200, 200, 250]) },
+    text: ['攻速增加{speed}% 持續4秒'],
+    cast(f, t, v) {
+      speedBuff(f, v.speed, 4);
+      lockMana(f, 4);
+    },
+  },
+  間諜: {
+    v: {
+      dmg: sv('傷害', 'phys', [15, 20, 35], { physAtk: 0.7, magicAtk: 0.2 }),
+      steal: sv('竊取物攻', 'phys', [5, 5, 8]),
+    },
+    text: ['進入不可指定狀態並快速移動至物攻最高的敵軍旁', '造成{dmg}點物理傷害並竊取{steal}點物攻並解除不可指定狀態'],
+    cast(f, t, v) {
+      f.spy = { v, prey: null };               // 一直追到攻擊到目標為止
+      f.invulUntil = Infinity;
+    },
+  },
+  騎士: {
+    v: {
+      shield: sv('護盾', 'shield', [70, 90, 120]),
+      dmg: sv('傷害', 'phys', [23, 29, 35], { physAtk: 0.4, magicAtk: 0.1 }),
+    },
+    text: ['獲得{shield}點護盾', '護盾存在期間攻速+40%', '普攻對直線2格造成{dmg}點物理傷害'],
+    cast: (f, t, v) => giveShield(f, v.shield, { lance: v.dmg }),
+  },
+  馴獸師: {
+    v: {
+      n: sv('數量', 'true', [3, 3, 4]),
+      dmg: sv('傷害', 'phys', [5, 8, 13]),
+    },
+    text: ['召喚{n}個戰狼在身邊', '每隻戰狼造成{dmg}點物理傷害 攻擊6次後消失'],
+    cast: (f, t, v) => summon(f, '戰狼', { atk: v.dmg }, v.n, { attacksLeft: 6, invulUntil: Infinity }),
+  },
+  吟唱者: {
+    v: { dmg: sv('傷害', 'magic', [60, 80, 100], { magicAtk: 1.85 }) },
+    text: ['吟唱3秒後 對目標4格內敵人造成{dmg}點魔法傷害', '每距離中心點1格 傷害減少20%'],
+    cast(f, t, v) {
+      const ring = svgEl('circle', { fill: 'none', stroke: EFFECT_COLORS.magic, 'stroke-width': 3, 'stroke-dasharray': '8 6' });
+      addEffect(ring, 3, (c, p) => {
+        c.setAttribute('cx', f.x);
+        c.setAttribute('cy', f.y);
+        c.setAttribute('r', 20 + 40 * p);
+        c.setAttribute('opacity', f.channel ? 0.9 : 0);
+      });
+      f.channel = {
+        until: combat.clock + 3,
+        done() {
+          const center = stillTarget(f, t);
+          if (!center) return;
+          const cell = cellOf(center);
+          pulse(center, 4, EFFECT_COLORS.magic);
+          for (const e of foesOf(f)) {
+            const d = distance(cell, cellOf(e));
+            if (d <= 4) skillHit(f, e, v.dmg * (1 - 0.2 * d), 'magic', false);
+          }
+        },
+      };
+    },
+  },
+  相撲選手: {
+    v: {
+      reduce: sv('減傷', 'true', [25, 25, 30], { magicAtk: 0.1 }, '%'),
+      dmg: sv('傷害', 'magic', [40, 45, 50], { physAtk: 0.25 }),
+    },
+    text: ['獲得{reduce}%減傷 最高50% 持續2.5秒', '結束後對周圍敵人造成{dmg}點魔法傷害'],
+    cast(f, t, v) {
+      buff(f, 'damageDown', Math.min(50, v.reduce), 2.5);
+      lockMana(f, 2.5);
+      after(2.5, () => { if (!f.dead) area(f, f.cell, 1, v.dmg, 'magic', { skill: true }); });
+    },
+  },
+
+  狙擊手: {
+    v: { dmg: sv('傷害', 'phys', [50, 75, 100], { physAtk: 1.6 }) },
+    text: ['朝生命最低的敵人方向發射穿甲彈', '造成{dmg}點物理傷害並無視30%防禦', '每穿過一個敵人 傷害減少15% 最低降至50%'],
+    cast(f, t, v) {
+      const prey = lowest(foesOf(f));
+      if (prey) launchLine(f, prey, v.dmg, 'phys', { pen: 0.3, decay: 0.15, floor: 0.5 });
+    },
+  },
+  忍者: {
+    v: {
+      slash: sv('揮擊傷害', 'phys', [12, 18, 25], { physAtk: 0.7 }),
+      star: sv('手裡劍', 'phys', [30, 40, 50], { physAtk: 0.4, magicAtk: 0.6 }),
+    },
+    text: ['揮擊目標2次 每次造成{slash}點物理傷害', '並對最遠的敵軍發射手裡劍 造成{star}點物理傷害'],
+    cast(f, t, v) {
+      strike(f, t, v.slash, 'phys');
+      after(0.15, () => {
+        const e = stillTarget(f, t);
+        if (e && !f.dead) strike(f, e, v.slash, 'phys');
+      });
+      const far = foesOf(f).reduce((best, e) => !best || distance(f.cell, cellOf(e)) > distance(f.cell, cellOf(best)) ? e : best, null);
+      if (far) skillLaunch(f, far, v.star, 'phys', { drone: true });
+    },
+  },
+  盜賊: {
+    v: {
+      dmg: sv('傷害', 'phys', [10, 15, 20], { physAtk: 0.5, magicAtk: 0.5 }),
+      chance: sv('機率', 'true', [33, 33, 50]),
+    },
+    text: ['對目標造成{dmg}點物理傷害', '有{chance}%機率竊取2點物攻或2點魔攻或1點物防或1點魔防或1金幣'],
+    cast: (f, t, v) => strike(f, t, v.dmg, 'phys', { onHit: e => { if (Math.random() * 100 < v.chance) steal(f, e); } }),
+  },
+  廚師: {
+    v: {
+      shield: sv('護盾', 'shield', [30, 40, 50], { magicAtk: 1.2 }),
+      heal: sv('恢復', 'heal', [25, 35, 50], { magicAtk: 1.8 }),
+      up: sv('增傷', 'true', [10, 12, 15]),
+    },
+    text: ['給予生命最低的2個友軍{shield}點護盾並恢復{heal}點生命', '給予本場造成最高傷害的友軍{up}%增傷 持續3秒'],
+    cast(f, t, v) {
+      const friends = friendsOf(f);
+      for (const a of [...friends].sort((x, y) => x.hp - y.hp).slice(0, 2)) {
+        giveShield(a, v.shield);
+        heal(a, v.heal, f);
+      }
+      const top = friends.reduce((best, a) => !best || (a.dealt ?? 0) > (best.dealt ?? 0) ? a : best, null);
+      if (top) buff(top, 'damageUp', v.up, 3);
+    },
+  },
+  魔術師: {
+    v: {
+      n: sv('張數', 'true', [15, 15, 20]),
+      dmg: sv('傷害', 'magic', [5, 8, 12], { magicAtk: 0.3 }),
+    },
+    text: ['發射{n}張牌隨機攻擊最近的4個敵人', '每張牌造成{dmg}點魔法傷害', '每張牌有5%機率變為金卡 額外暈眩敵人0.5秒'],
+    cast(f, t, v) {
+      for (let i = 0; i < v.n; i++) {
+        after(0.08 * i, () => {
+          const near = foesOf(f).sort((a, b) => distance(f.cell, cellOf(a)) - distance(f.cell, cellOf(b))).slice(0, 4);
+          if (f.dead || !near.length) return;
+          const gold = Math.random() < 0.05;
+          skillLaunch(f, near[randInt(0, near.length - 1)], v.dmg, 'magic',
+            { drone: true, color: gold ? '#ffd21f' : '#fff', onHit: gold ? e => stun(e, 0.5) : undefined });
+        });
+      }
+    },
+  },
+  獸人: {
+    v: {
+      speed: sv('攻速', 'true', [50, 60, 75]),
+      time: sv('持續時間', 'true', 4, { magicAtk: 0.1 }),
+      heal: sv('每次普攻恢復', 'heal', [3, 4, 5], { hp: 0.01 }),
+    },
+    text: ['加入狂熱狀態 攻速+{speed}% 持續{time}秒', '每次普攻恢復{heal}點生命'],
+    cast(f, t, v) {
+      speedBuff(f, v.speed, v.time);
+      f.fx.frenzyUntil = combat.clock + v.time;
+      lockMana(f, v.time);
+      f.fx.frenzyHeal = v.heal;
+    },
+  },
+
+  小丑: {
+    v: { dmg: sv('傷害', 'phys', [15, 20, 200], { physAtk: 0.75 }) },
+    text: ['強化下1次普攻 對目標及1格內造成{dmg}點物理傷害', '如果敵方生命高於60%則改為受到真實傷害'],
+    cast: (f, t, v) => { f.fx.clown = v.dmg; },
+  },
+  念力者: {
+    v: {
+      dmg: sv('傷害', 'magic', [20, 50, 300], { magicAtk: 0.5 }),
+      crash: sv('碰撞傷害', 'magic', [20, 50, 300], { magicAtk: 0.5 }),
+    },
+    text: ['擊退目標3格 造成{dmg}點魔法傷害', '如果路徑中有其他敵軍則撞上該敵軍 雙方皆會受到{crash}點魔法傷害並暈眩1秒'],
+    cast: (f, t, v) => strike(f, t, v.dmg, 'magic', { onHit: e => knockback(f, e, 3, v.crash) }),
+  },
+  拳擊手: {
+    v: { dmg: sv('傷害', 'phys', [15, 20, 150], { physAtk: 0.4, magicAtk: 0.2 }) },
+    text: ['快速揮擊1次 造成{dmg}點物理傷害', '每次釋放後下次揮擊次數+1'],
+    cast(f, t, v) {
+      const swings = f.fx.swings = (f.fx.swings ?? 0) + 1;
+      for (let i = 0; i < swings; i++) {
+        after(0.12 * i, () => {
+          const e = stillTarget(f, t);
+          if (e && !f.dead) strike(f, e, v.dmg, 'phys');
+        });
+      }
+    },
+  },
+  召喚師: {
+    v: { dmg: sv('傷害', 'magic', [55, 70, 450], { magicAtk: 1.2 }) },
+    text: ['召喚3隻老鷹撞擊目標', '每隻造成{dmg}點魔法傷害', '最後一隻會穿透敵人'],
+    cast(f, t, v) {
+      for (let i = 0; i < 3; i++) {
+        after(0.15 * i, () => {
+          const e = stillTarget(f, t);
+          if (f.dead || !e) return;
+          if (i < 2) skillLaunch(f, e, v.dmg, 'magic', { shape: 'ellipse' });
+          else launchLine(f, e, v.dmg, 'magic');
+        });
+      }
+    },
+  },
+  部落勇士: {
+    v: {
+      dmg: sv('傷害', 'phys', [20, 30, 200], { physAtk: 0.3 }),
+      reduce: sv('減傷', 'true', [25, 25, 75]),
+      time: sv('持續時間', 'true', [1.5, 1.5, 8]),
+    },
+    text: ['跳入2格內敵人最多的位置', '對2格內敵人造成{dmg}點物理傷害並獲得{reduce}%減傷 持續{time}秒', '下3次普攻改為對周圍造成傷害'],
+    cast(f, t, v) {
+      const foes = foesOf(f);
+      let best = f.cell;
+      let bestN = -1;
+      for (let cell = 0; cell < ROWS * COLS; cell++) {
+        if (distance(cell, f.cell) > 2 || (cell !== f.cell && combat.occupied.has(cell))) continue;   // 只能跳 2 格內
+        const n = foes.filter(e => distance(cell, cellOf(e)) <= 2).length;
+        if (n > bestN || (n === bestN && distance(cell, f.cell) < distance(best, f.cell))) [best, bestN] = [cell, n];
+      }
+      if (best !== f.cell) relocate(f, best);
+      area(f, f.cell, 2, v.dmg, 'phys', { skill: true });
+      buff(f, 'damageDown', v.reduce, v.time);
+      lockMana(f, v.time);
+      f.fx.whirl = 3;
+    },
+  },
+
+  黃金騎士: {
+    v: { shield: sv('護盾', 'shield', [50, 80, 500], { physAtk: 1 }) },
+    text: ['獲得{shield}點護盾且攻速+60% 吸血+15% 持續5秒'],
+    cast(f, t, v) {
+      giveShield(f, v.shield);
+      speedBuff(f, 60, 5);
+      buff(f, 'lifesteal', 15, 5);
+      lockMana(f, 5);
+      if (f.unit.star === 3) chargeSwords(f);
+    },
+  },
+  死靈法師: {
+    v: { dmg: sv('爆炸傷害', 'magic', [20, 40, 300], { magicAtk: 0.8 }) },
+    text: ['召喚2個骷髏在身邊', '骷髏死亡時爆炸 對1格內造成{dmg}點魔法傷害'],
+    cast: (f, t, v) => summon(f, '骷髏', {}, 2, { onDeath: s => area(f, cellOf(s), 1, v.dmg, 'magic', { skill: true }) }),   // 爆炸能不能暴擊，取決於召喚者的技能能不能暴擊
+  },
+  精靈女王: {
+    v: {
+      count: { label: '箭矢數', kind: 'true', base: 3, step: '每20%額外攻速+1', calc: (star, stats) => 3 + extraArrows(star, stats) },
+      arrow: sv('箭矢傷害', 'phys', [12, 25, 225], { physAtk: 0.45 }),
+      bounce: sv('彈射傷害', 'magic', [5, 17, 150], { magicAtk: 0.8 }),
+      boom: sv('引爆傷害', 'phys', [10, 30, 500], { physAtk: 0.9 }),
+    },
+    text: ['對目標發射{count}支箭矢 造成{arrow}點物理傷害', '箭矢會彈射一次至最近的敵人 造成{bounce}點魔法傷害', '敵人身上每有6支箭矢時將引爆 對1格內造成{boom}點物理傷害'],
+    cast(f, t, v) {
+      const legend = f.unit.star === 3;                    // 3 星：對所有敵軍發射，身上有一支箭矢就引爆
+      const stick = e => {
+        e.fx.arrows = (e.fx.arrows ?? 0) + 1;
+        if (e.fx.arrows >= (legend ? 1 : 6)) {
+          e.fx.arrows = 0;
+          area(f, cellOf(e), 1, v.boom, 'phys', { skill: true });
+        }
+      };
+      for (const aim of legend ? foesOf(f) : [t]) for (let i = 0; i < v.count; i++) {
+        after(0.06 * i, () => {
+          const e = legend ? (aim.dead ? null : aim) : stillTarget(f, aim);
+          if (f.dead || !e) return;
+          const [raw, crit] = skillRoll(f, v.arrow);
+          launch(f, e, raw, 'phys', crit, { shape: 'arrow', source: 'skill', onHit: first => {
+            stick(first);
+            const next = nearestTo(foesOf(f).filter(x => x !== first), first);
+            if (!next) return;
+            const [bounceRaw, bounceCrit] = skillRoll(f, v.bounce);
+            launch(f, next, bounceRaw, 'magic', bounceCrit, { shape: 'arrow', source: 'skill', x: first.x, y: first.y, onHit: stick });
+          } });
+        });
+      }
+    },
+  },
+  時間掌控者: {
+    v: {
+      heal: sv('恢復', 'heal', [33, 55, 555]),
+      pct: sv('恢復生命', 'heal', [22, 44, 100]),
+      down: sv('減傷', 'true', [11, 11, 99]),
+    },
+    text: ['恢復{heal}點生命', '第5次釋放時 恢復{pct}%生命 暈眩所有敵人2.2秒 並獲得{down}%減傷'],
+    cast(f, t, v) {
+      heal(f, v.heal);
+      if ((f.fx.casts = (f.fx.casts ?? 0) + 1) !== 5) return;
+      heal(f, f.stats.hp * v.pct / 100);
+      foesOf(f).forEach(e => stun(e, 2.2));
+      f.stats.damageDown += v.down;                  // 戰鬥結束前持續
+    },
+  },
+  空間制裁者: {
+    v: {
+      dmg: sv('傷害', 'magic', [55, 77, 666], { magicAtk: 0.88 }),
+      tick: sv('持續傷害', 'magic', [7, 11, 111], { magicAtk: 0.33 }),
+    },
+    text: ['對2名隨機敵人造成{dmg}點魔法傷害', '第1次釋放後 每0.33秒對隨機敵人造成{tick}點魔法傷害'],
+    cast(f, t, v) {
+      shuffled(foesOf(f)).slice(0, 2).forEach(e => strike(f, e, v.dmg, 'magic'));
+      if (f.fx.rift) return;
+      f.fx.rift = true;
+      const tick = () => {
+        if (f.dead) return;
+        const foes = foesOf(f);
+        if (foes.length) {                                       // 直接在敵人頭上劈下紫色小閃電
+          const e = foes[randInt(0, foes.length - 1)];
+          lightning(e);
+          skillHit(f, e, valueOf(SKILLS.空間制裁者.v.tick, f.unit.star, f.stats), 'magic', false);
+        }
+        after(0.33, tick);
+      };
+      after(0.33, tick);
+    },
+  },
+};
+
+// 指定目標的技能：目標離開攻擊距離仍會命中；目標死亡（或無法指定）就改打最近的敵人（不論距離）
+function castSkill(f, target) {
+  if (!target || target.dead || !lockable(target)) target = nearestEnemy(f);
+  const type = f.unit.card.type;
+  if (target) SKILLS[type].cast(f, target, skillValues(type, f.unit.star, { ...f.stats, speed: attackSpeed(f) }));   // 箭矢數等看的是目前實際攻速（含暫時增益）
+  for (let i = 0; i < count(f, 'energyCannon'); i++) fireBolts(f, target);
+  for (let i = 0; i < count(f, 'energyCloak'); i++) addDrone(f);
+  gainMana(f, 10 * count(f, 'absorbStone'));
+}
+
+/* ----- 裝備效果 ----- */
+const count = (f, id) => f.items.filter(item => item === id).length;   // 重複裝備的效果會重複
+const activeCount = (f, id) => count(f, id) - (f.late?.[id] ?? 0);      // 扣掉戰鬥開始後才裝上的：它們不會觸發需要條件的效果
+const has = (f, id) => f.items.includes(id);
+const untargetable = f => combat.clock < f.invulUntil;   // 吉利服：無敵且無法指定
+const lockable = f => !untargetable(f) && combat.clock >= f.noLockUntil;   // 能被選為攻擊目標（刺客開戰第一秒不行，但範圍傷害仍會打到）
+const targetingCount = f => combat.fighters.filter(e => !e.dead && e.side !== f.side && e.target === f).length;
+
+// 目前的物防或魔防：重裝甲依「以自身為目標的敵人數」增加，邱比特之弓的減益 -30%
+function armorOf(f, kind) {
+  const armor = (kind === 'phys' ? f.stats.def : f.stats.mdef) + 10 * count(f, 'heavyArmor') * targetingCount(f);
+  return f.fx.shred ? armor * 0.7 : armor;
+}
+
+// 輕盈套裝鎖定目標後 4 秒內 +50% 攻速並持續衰減；武士刀、虛空水晶等另外累加 fx.speedPct
+function attackSpeed(f) {
+  if (f.summon) return 1;                // 召喚物攻速固定 1
+  const agile = 50 * count(f, 'lightSet') * Math.max(0, 1 - (combat.clock - (f.fx.agileAt ?? -Infinity)) / 4);
+  const rage = hasAug('rage') && f.side === 'ally' ? 50 * Math.max(0, 1 - (combat.clock - (f.fx.rageAt ?? -Infinity)) / 3) : 0;   // 狂怒連擊：3 秒內衰減
+  const lance = f.shields.some(seg => seg.lance) ? 40 : 0;      // 騎士：護盾存在期間攻速 +40%
+  return Math.min(6, f.stats.speed * (1 + ((f.fx.speedPct ?? 0) + (f.fx.loneSpeed ?? 0) + (f.fx.nightSpeed ?? 0) + agile + rage + lance) / 100));
+}
+
+// 護盾分成一份一份：stun 表示這份被打破時會暈眩附近敵人（生命護盾）
+function addShield(f, amount, stun = false, extra = {}) {
+  if (amount > 0) f.shields.push({ v: amount, stun, ...extra });
+}
+
+// 戰鬥中隨狀況變動的數值：攻速（輕盈套裝等）、物防魔防（重裝甲、邱比特之弓）、吸血（魔法拳套）。詳細面板和傷害計算都用這些
+const lifestealOf = f => (f.stats.lifesteal + (f.hp < f.stats.hp / 2 ? 15 * activeCount(f, 'magicGlove') : 0)) * (combat?.overtime ? 0.5 : 1);
+const liveStats = f => ({
+  ...f.stats,
+  speed: Math.round(attackSpeed(f) * 100) / 100,
+  def: Math.round(armorOf(f, 'phys') * 10) / 10,
+  mdef: Math.round(armorOf(f, 'magic') * 10) / 10,
+  lifesteal: lifestealOf(f),
+  damageUp: f.stats.damageUp + (combat?.otBonus ?? 0),
+  damageDown: damageDownOf(f),
+});
+
+function initItems(f) {
+  for (let i = 0; i < count(f, 'lifeShield'); i++) addShield(f, Math.round(f.stats.hp * 0.15), true);   // 戰鬥開始時每件各一份護盾
+  if (has(f, 'voidCrystal')) f.stunUntil = BATTLE_DELAY + 5;             // 不可行動 5 秒
+  for (let i = 0; i < count(f, 'energyCloak'); i++) addDrone(f);
+}
+
+// 無人機沒有攻擊距離限制：從無人機的位置朝裝備者的目標發射子彈
+function droneShot(f, drone) {
+  const to = f.target;
+  if (!to || to.dead || untargetable(to)) return;
+  launch(f, to, 5, 'magic', false, { x: +drone.getAttribute('cx'), y: +drone.getAttribute('cy'), drone: true });
+}
+
+function addDrone(f) {
+  const el = svgEl('circle', { r: 8, fill: '#5fd6ff', stroke: '#111', 'stroke-width': 3 });
+  fightLayer.append(el);
+  f.drones.push(el);
+}
+
+// 普攻時的裝備效果
+function onAttack(f, crit) {
+  f.fx.speedPct = (f.fx.speedPct ?? 0) + 4 * count(f, 'katana');
+  if (has(f, 'lifeSword')) heal(f, 8 * count(f, 'lifeSword') + (f.hp < f.stats.hp / 2 ? 8 * activeCount(f, 'lifeSword') : 0));
+  if (crit) f.stats.physAtk += count(f, 'wolfClaw');
+  if (crit && has(f, 'compoundBow')) {
+    if ((f.fx.stacks ?? 0) < 4) {
+      f.fx.stacks = (f.fx.stacks ?? 0) + 1;
+      f.stats.damageUp += 5 * count(f, 'compoundBow');
+    }
+    f.fx.stacksUntil = combat.clock + 4;   // 每次暴擊重置時間，層數一起到期
+  }
+}
+
+// 能量炮：4 個能量彈平均打向目標和最近的敵人，各造成 25% 魔攻的傷害
+function fireBolts(f, target) {
+  const first = target && !target.dead && lockable(target) ? target : nearestEnemy(f);
+  if (!first) return;
+  const second = nearestEnemy(f, first) ?? first;
+  const dx = first.x - f.x;
+  const dy = first.y - f.y;
+  const length = Math.hypot(dx, dy) || 1;
+  for (let i = 0; i < 4; i++) {          // 四發橢圓形能量彈並排射出
+    const side = (i - 1.5) * 12;
+    launch(f, i % 2 === 0 ? first : second, f.stats.magicAtk * 0.25, 'magic', false,
+      { shape: 'ellipse', x: f.x - dy / length * side, y: f.y + dx / length * side });
+  }
+}
+
+const lowest = list => list.reduce((best, f) => (!best || f.hp < best.hp ? f : best), null);
+
+// 每隔 interval 秒執行一次 fn（dt 是這一幀前進的時間）
+function tickEvery(f, dt, key, interval, fn) {
+  f.fx[key] = (f.fx[key] ?? 0) + dt;
+  while (f.fx[key] >= interval) {
+    f.fx[key] -= interval;
+    fn();
+  }
+}
+
+// 每次戰鬥時間前進時：回魔、定時效果
+function itemTick(f, dt) {
+  const fx = f.fx;
+  const every = (key, interval, fn) => tickEvery(f, dt, key, interval, fn);
+  const foes = () => combat.fighters.filter(e => !e.dead && e.side !== f.side && lockable(e));
+  if (activeCount(f, 'voidCrystal') && !fx.voidDone && combat.clock >= f.stunUntil) {   // 5 秒後的強化
+    fx.voidDone = true;
+    f.stats.magicAtk += 15;
+    fx.speedPct = (fx.speedPct ?? 0) + 20;
+  }
+  if (fx.stacks && combat.clock >= fx.stacksUntil) {                              // 複合弓的層數到期
+    f.stats.damageUp -= 5 * count(f, 'compoundBow') * fx.stacks;
+    fx.stacks = 0;
+  }
+  if (has(f, 'magicShield')) every('magicShield', 3, () => { f.stats.magicAtk += 10 * count(f, 'magicShield'); });
+  if (has(f, 'treeArmor')) every('treeArmor', 1.5, () => heal(f, f.stats.hp * 0.02 * count(f, 'treeArmor')));
+  if (has(f, 'gemNecklace')) {
+    every('necklace', 5, () => combat.fighters.filter(a => !a.dead && a.side === f.side && distance(f.cell, cellOf(a)) <= 1)
+      .forEach(a => heal(a, (a.stats.hp - a.hp) * 0.15 * count(f, 'gemNecklace'), f)));
+  }
+  if (has(f, 'magicBow')) every('magicBow', 2, () => { const e = lowest(foes()); if (e) launch(f, e, 15 * count(f, 'magicBow'), 'magic', false, { shape: 'arrow' }); });
+  if (f.drones.length) {
+    every('drone', 0.5, () => {
+      f.drones.forEach(el => droneShot(f, el));
+    });
+  }
+}
+
+/* ----- 羈絆的戰鬥效果（固定加成在 synergyStats） ----- */
+const synTier = (f, id) => f.syn?.[id] ?? 0;                      // 這個角色所屬羈絆的階段，不屬於或敵人都是 0
+const WARRIOR_DOWN = [[5, 10], [8, 16], [12, 25]];                // 鬥士減傷：[生命高於 50%, 低於 50%]
+const damageDownOf = f => f.stats.damageDown + (synTier(f, '鬥士') ? WARRIOR_DOWN[synTier(f, '鬥士') - 1][f.hp > f.stats.hp / 2 ? 0 : 1] : 0);
+
+// 森林之子：每有一棵大樹，森林之子單位每秒恢復 1% 最大生命、每 3 秒物攻魔攻 +3
+function synergyTick(f, dt) {
+  if (!synTier(f, '森林之子')) return;
+  const trees = combat.fighters.filter(t => t.tree && !t.dead).length;
+  if (!trees) return;
+  tickEvery(f, dt, 'forestHeal', 1, () => heal(f, f.stats.hp * 0.01 * trees));
+  tickEvery(f, dt, 'forestAtk', 3, () => { f.stats.physAtk += 3 * trees; f.stats.magicAtk += 3 * trees; });
+}
+
+// 平行世界：每 3 秒隨機一個效果（5 個角色時效果翻倍）
+function worldEffect(sys, k) {
+  const allies = aliveOf('ally');
+  const foes = aliveOf('enemy').filter(lockable);
+  const pick = (list, n = 1) => shuffled(list).slice(0, n);
+  switch (randInt(0, 5)) {
+    case 0: for (const f of allies) { f.fx.speedPct = (f.fx.speedPct ?? 0) + 5 * k; addFloat(f, `攻速+${5 * k}%`, '#ffd21f', false); } break;
+    case 1: if (foes.length) area(sys, cellOf(pick(foes)[0]), 1, 30 * k, 'phys'); break;
+    case 2: for (const f of pick(allies, 2)) giveShield(f, 70 * k); break;
+    case 3: if (allies.length) heal(lowest(allies), 50 * k); break;
+    case 4: if (allies.length) { gold += 2 * k; addFloat(pick(allies)[0], `+${2 * k}金幣`, '#ffd21f', false); render(); } break;
+    default: if (allies.length) { const f = pick(allies)[0]; f.stats.physAtk += 8 * k; f.stats.magicAtk += 8 * k; addFloat(f, `攻擊+${8 * k}`, EFFECT_COLORS.phys, false); }
+  }
+}
+
+// 戰鬥開始時的羈絆效果
+function startSynergies(allies, foes, sys) {
+  const tiers = combat.tiers;
+  const members = id => allies.filter(f => synTier(f, id));
+  if (tiers['支援']) for (const f of allies) {                                 // 全隊護盾 4 秒
+    giveShield(f, [100, 250][tiers['支援'] - 1]);
+    const seg = f.shields.at(-1);
+    after(4, () => { f.shields = f.shields.filter(s => s !== seg); });
+  }
+  if (tiers['女王威壓']) for (const e of foes) speedBuff(e, -30, 5);
+  if (tiers['夜貓子']) schedule(10, () => {
+    for (const f of members('夜貓子').filter(f => !f.dead)) {
+      f.fx.night = true;
+      f.fx.nightSpeed = tiers['夜貓子'] >= 2 ? 60 : 30;
+      if (tiers['夜貓子'] >= 2) f.stats.damageUp += 10;
+      addFloat(f, '夜行', '#9a9ab8', false);
+    }
+  });
+  if (tiers['平行世界']) {
+    const roll = () => { worldEffect(sys, tiers['平行世界'] >= 2 ? 2 : 1); after(3, roll); };
+    after(3, roll);
+  }
+  if (tiers['世界秩序']) schedule(8, () => {                                  // 造成最高傷害的敵軍
+    const top = aliveOf('enemy').reduce((best, e) => !best || (e.dealt ?? 0) > (best.dealt ?? 0) ? e : best, null);
+    if (top) { lightning(top, 1.2); hit(sys, top, 999, 'true', false, false); }
+  });
+  if (tiers['護衛軍'] >= 5) {
+    const stunOne = () => {
+      const e = shuffled(aliveOf('enemy').filter(lockable))[0];
+      if (e) { stun(e, 1); hit(sys, e, e.stats.hp * 0.1, 'magic', false, false); }
+      after(2, stunOne);
+    };
+    after(2, stunOne);
+  }
+}
+
+// 傷害 = 原始傷害 × 增傷 → 防禦減傷（真傷無視防禦）→ 再扣除減傷
+// pen：無視這個比例的防禦（0.3 = 無視 30%）；extra：額外傷害（不會再觸發額外傷害）
+function hit(from, to, raw, kind, crit, flash = true, pen = 0, extra = false) {
+  const source = dmgSource;
+  dmgSource = null;
+  if (to.dead || untargetable(to)) return;
+  let damage = raw * (1 + (from.stats.damageUp + (combat.otBonus ?? 0)) / 100);
+  if (from.summon && from.side === 'ally') damage *= 1 + combat.summonUp / 100;   // 戰寵羈絆：召喚物傷害增加
+  if (kind !== 'true') damage *= 1 - defenseReduction(armorOf(to, kind) * (1 - pen)) / 100;
+  if (kind === 'phys') damage *= 0.85 ** count(to, 'metalArmor');
+  if (kind === 'magic') damage *= 0.85 ** count(to, 'nightCloak');
+  damage *= 1 - damageDownOf(to) / 100;
+  damage = Math.max(1, Math.round(damage));
+  // 護盾依取得順序逐份吸收傷害；生命護盾的那一份被打破就會觸發暈眩
+  let absorbed = 0;
+  let broken = false;
+  for (const seg of to.shields) {
+    const take = Math.min(seg.v, damage - absorbed);
+    seg.v -= take;
+    absorbed += take;
+    if (take > 0 && seg.v === 0 && seg.stun) broken = true;
+  }
+  to.shields = to.shields.filter(seg => seg.v > 0);
+  const before = to.hp;
+  to.hp -= damage - absorbed;
+  to.hitBy.set(from, combat.clock);
+  from.dealt = (from.dealt ?? 0) + damage;             // 本場造成的傷害（廚師找傷害最高的友軍）
+  if (flash) addShot(from, to, kind);
+  addFloat(to, damage, EFFECT_COLORS[kind], crit);
+  const lifesteal = lifestealOf(from);
+  if (lifesteal && !from.dead) heal(from, (damage - absorbed) * lifesteal / 100);   // 打在護盾上的傷害不吸血
+  if (has(from, 'healStaff') && !from.dead) {
+    const ally = lowest(combat.fighters.filter(a => !a.dead && a.side === from.side));
+    if (ally) heal(ally, damage * 0.2 * count(from, 'healStaff'), from);
+  }
+  if (has(from, 'cupidBow')) to.fx.shred = true;
+  const brave = synTier(from, '勇士');                    // 勇士羈絆：造成傷害的一部分恢復生命最少的勇士
+  if (brave >= 3) {
+    const ally = lowest(combat.fighters.filter(a => !a.dead && a.side === from.side && synTier(a, '勇士')));
+    if (ally) heal(ally, damage * (brave >= 4 ? 0.1 : 0.05), from);
+  }
+  if (to.hp <= 0) {
+    die(to, from);
+    return;
+  }
+  if (source && TYPES[to.unit.card.type].job === '坦克') gainMana(to, source === 'basic' ? 1 : 5);   // 坦克：受到角色普攻 +1 魔力、受到角色技能傷害 +5 魔力（其他來源和額外傷害都不算）
+  onDamaged(to, before, broken);
+  if (extra || from.side !== 'ally' || from.sys) return;
+  if (kind !== 'true' && hasAug('pierce')) hit(from, to, damage * 0.2, 'true', false, false, 0, true);   // 穿甲彈：額外 20% 真傷
+  if (synTier(from, '護衛軍') >= 3) hit(from, to, damage * 0.25, 'magic', false, false, 0, true);       // 護衛軍羈絆：額外 25% 魔法傷害
+}
+
+// 受到傷害後的效果（還活著才會觸發）
+function onDamaged(f, before, stunBroken) {
+  const max = f.stats.hp;
+  const crossed = ratio => before > max * ratio && f.hp <= max * ratio;   // 第一次降到這個比例以下
+  if (activeCount(f, 'warriorSet') && !f.fx.warrior && crossed(0.5)) {
+    f.fx.warrior = true;
+    addShield(f, Math.round(max * 0.2) * activeCount(f, 'warriorSet'));
+  }
+  if (activeCount(f, 'ghillie') && !f.fx.ghillie && crossed(0.6)) {
+    f.fx.ghillie = true;
+    f.invulUntil = combat.clock + 2;
+  }
+  if (synTier(f, '鬥士') >= 3 && !f.fx.fighterShield && crossed(0.5)) {      // 鬥士羈絆 6：首次低於 50% 獲得護盾
+    f.fx.fighterShield = true;
+    giveShield(f, max * 0.1);
+  }
+  if (synTier(f, '暗黑使者') && !f.fx.dark && crossed(0.5)) {                // 暗黑使者：首次低於 50% 無敵 1 秒
+    f.fx.dark = true;
+    f.invulUntil = Math.max(f.invulUntil, combat.clock + 1);
+    addFloat(f, '無敵', '#9a7fe0', false);
+    if (synTier(f, '暗黑使者') >= 2) {
+      f.stats.physAtk += 20;
+      f.stats.magicAtk += 20;
+      gainMana(f, 30);
+    }
+  }
+  gainMana(f, count(f, 'manaShield'));
+  if (stunBroken) {
+    for (const e of combat.fighters) if (!e.dead && e.side !== f.side && distance(f.cell, cellOf(e)) <= 2) stun(e, 1);
+  }
+  if (has(f, 'spikeArmor') && combat.clock >= (f.fx.thornAt ?? 0)) {
+    f.fx.thornAt = combat.clock + 1;
+    for (const e of combat.fighters) {
+      if (e.dead || e.side === f.side || distance(f.cell, cellOf(e)) > 1) continue;
+      const crit = Math.random() * 100 < f.stats.crit;
+      hit(f, e, 25 * count(f, 'spikeArmor') * (crit ? f.stats.critDamage / 100 : 1), 'phys', crit);
+    }
+  }
+}
+
+// 消失：不算被擊殺（戰狼攻擊次數用完）
+function removeFighter(f) {
+  f.dead = true;
+  f.view.remove();
+  vacate(f.cell, f);
+  if (f.move) vacate(f.move.to, f);
+}
+
+function die(f, killer) {
+  removeFighter(f);
+  f.drones.forEach(el => el.remove());
+  f.onDeath?.(f);                      // 骷髏：死亡時爆炸
+  for (const s of combat.fighters) if (s.owner === f && !s.dead) TYPES[s.unit.card.type].ghost ? removeFighter(s) : die(s);   // 召喚者死亡，召喚物一併死亡
+  if (f.side === 'enemy' && !f.summon) {
+    if (killer.side === 'ally' && combat.tiers['討伐隊']) bounty += [2, 5, 13][combat.tiers['討伐隊'] - 1];   // 討伐隊：擊殺敵軍獲得報酬
+    if (combat.tiers['世界秩序']) {                                                                           // 世界秩序：敵人死亡，世界秩序單位永久變強
+      worldBonus++;
+      for (const a of combat.fighters) if (!a.dead && synTier(a, '世界秩序')) { a.stats.physAtk++; a.stats.magicAtk++; }
+    }
+    for (const a of combat.fighters) {   // 擊殺、助攻的獎勵
+      if (a.dead || a.side !== killer.side) continue;
+      const assist = a !== killer && combat.clock - (f.hitBy.get(a) ?? -Infinity) <= ASSIST_TIME;
+      if (a === killer) a.stats.damageUp += 10 * (count(a, 'greatSword') + count(a, 'energyOrb'));
+      if (a === killer && hasAug('bombard')) gainMana(a, a.stats.mana * 0.4);   // 不停轟炸
+      if ((a === killer || assist) && hasAug('rage')) a.fx.rageAt = combat.clock;                              // 狂怒連擊：重置攻速和時間
+      if ((a === killer || assist) && has(a, 'braveSet')) {
+        heal(a, a.stats.hp * 0.1 * count(a, 'braveSet'));
+        a.stats.physAtk += 10 * count(a, 'braveSet');
+      }
+    }
+    f.drops?.forEach((reward, i) => spawnOrb(reward, f, i * 0.2));   // 事先分配好的掉落
+  }
+  reviveDead(f);
+}
+
+// 恢復生命；溢出的量交給全能者（by 是造成恢復的角色），變成對它目標的真傷
+function heal(f, amount, by = f) {
+  if (f.side === 'enemy' && combat.clock < combat.burnUntil) amount *= 0.6;   // 焚原：恢復效果降低 40%
+  const total = Math.round(amount);
+  const gained = Math.max(0, Math.min(total, f.stats.hp - f.hp));
+  if (gained > 0) {
+    f.hp += gained;
+    addFloat(f, `+${gained}`, EFFECT_COLORS.heal, false);
+  }
+  const overflow = total - gained;
+  if (overflow > 0 && f.side === 'ally' && hasAug('vampire')) {               // 吸血鬼病毒：溢出的恢復變成護盾，上限 100
+    const add = Math.min(overflow, 100 - f.shield);
+    const seg = f.shields.find(sh => sh.vamp);
+    if (add > 0) seg ? seg.v += add : f.shields.push({ v: add, stun: false, vamp: true });
+  }
+  if (overflow > 0 && has(by, 'omni') && by.target && !by.target.dead) hit(by, by.target, overflow * count(by, 'omni'), 'true', false);
+}
+
+/* ----- 特效：傷害數字、攻擊線 ----- */
+function addEffect(el, life, update) {
+  effectLayer.append(el);
+  combat.effects.push({ el, life, update, age: 0 });
+}
+
+// 暴擊：數字較大，左邊有暴擊圖示
+function addFloat(f, text, color, crit) {
+  const el = svgEl('g', {});
+  el.innerHTML = (crit ? `<svg x="-56" y="-42" width="46" height="46" viewBox="0 0 24 24">${ICON_BODIES.critDamage}</svg>` : '') +
+    `<text x="${crit ? -6 : 0}" text-anchor="${crit ? 'start' : 'middle'}" font-size="${crit ? 54 : 24}" font-weight="bold" ` +
+    `fill="${color}" stroke="#111" stroke-width="5" paint-order="stroke">${text}</text>`;
+  // 同一個角色短時間內連續跳出的數字各自錯開（上下交錯），不會疊在一起
+  f.floats = (f.floats ?? []).filter(t => combat.clock - t < FLOAT_STAGGER);
+  const k = f.floats.length % 4;
+  f.floats.push(combat.clock);
+  const x = f.x + (k % 2 ? 16 : -16) + randInt(-4, 4);
+  const y = f.y - 25 - k * (crit ? 40 : 26);
+  addEffect(el, FLOAT_LIFE, (g, p) => {
+    g.setAttribute('transform', `translate(${x},${y - 45 * p})`);
+    g.setAttribute('opacity', p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4);
+  });
+}
+
+function addShot(from, to, kind) {
+  const el = svgEl('line', { stroke: EFFECT_COLORS[kind], 'stroke-width': 5, 'stroke-linecap': 'round' });
+  addEffect(el, SHOT_LIFE, (line, p) => {
+    line.setAttribute('x1', from.x);
+    line.setAttribute('y1', from.y);
+    line.setAttribute('x2', to.x);
+    line.setAttribute('y2', to.y);
+    line.setAttribute('opacity', 1 - p);
+  });
+}
+
+/* ----- 3 星傳說角色的隱藏效果（不顯示在詳情裡） ----- */
+const isLegend3 = (f, type) => f.unit.star === 3 && f.unit.card.type === type;
+
+// 紫色小閃電：直接劈在敵人頭上
+function lightning(e, scale = 1) {
+  const x = e.x;
+  const y = e.y - 62 * scale;
+  const el = svgEl('polyline', {
+    points: `${x + 6 * scale},${y - 30 * scale} ${x - 8 * scale},${y} ${x + 4 * scale},${y} ${x - 6 * scale},${y + 38 * scale}`,
+    fill: 'none', stroke: '#c77dff', 'stroke-width': 6 * scale, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  });
+  addEffect(el, 0.25, (g, p) => g.setAttribute('opacity', 1 - p));
+}
+
+function startLegends() {
+  for (const f of combat.fighters) {
+    if (isLegend3(f, '空間制裁者')) {         // 每秒隨機一個敵人直接受到 9999 真傷（不用子彈）
+      const strikeOne = () => {
+        if (f.dead) return;
+        const foes = foesOf(f);
+        if (foes.length) {
+          const e = foes[randInt(0, foes.length - 1)];
+          lightning(e, 1.5);
+          hit(f, e, 9999, 'true', false, false);
+        }
+        after(1, strikeOne);
+      };
+      after(1, strikeOne);
+    }
+  }
+  if (combat.fighters.some(f => isLegend3(f, '死靈法師'))) buildSmoke();
+}
+
+// 黃金騎士 3 星：第一次使用技能後就待在原地，之後每 0.25 秒有一把劍從上、下、左、右輪流直線飛出去，直到飛出場地；撞到的敵人受 300 真傷（騎士可以吸血）。沒有時間限制，直到戰鬥結束或騎士倒下
+const SWORD_SPEED = W / MOVE_TIME * 2;           // 快速移動 = 跑速兩倍
+const SWORD_DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+// 自製的劍：金色劍身、護手、握柄和劍首，朝右；飛行時依方向旋轉
+const SWORD_SVG = '<polygon points="-4,-6 30,-6 42,0 30,6 -4,6" fill="#fff4c2" stroke="#8a6a00" stroke-width="3" stroke-linejoin="round"/>' +
+  '<line x1="0" y1="0" x2="34" y2="0" stroke="#e0c25a" stroke-width="2"/>' +
+  '<rect x="-12" y="-14" width="8" height="28" rx="3" fill="#ffcc33" stroke="#8a6a00" stroke-width="3"/>' +
+  '<rect x="-28" y="-4" width="16" height="8" rx="2" fill="#8a4b12" stroke="#4a2808" stroke-width="2.5"/>' +
+  '<circle cx="-32" cy="0" r="6" fill="#ffcc33" stroke="#8a6a00" stroke-width="3"/>';
+function chargeSwords(f) {
+  if (f.swordsOn) return;
+  f.swordsOn = true;
+  f.rootUntil = Infinity;
+  let n = 0;
+  const fire = () => {
+    if (f.dead) return;
+    const [dx, dy] = SWORD_DIRS[n++ % 4];
+    const el = svgEl('g', {});
+    el.innerHTML = SWORD_SVG;
+    effectLayer.append(el);
+    combat.swords.push({ from: f, x: f.x, y: f.y, dx, dy, el, hit: new Set(), angle: Math.atan2(dy, dx) * 180 / Math.PI });
+    after(0.25, fire);
+  };
+  fire();
+}
+
+function moveSwords(dt) {
+  combat.swords = combat.swords.filter(sword => {
+    sword.x += sword.dx * SWORD_SPEED * dt;
+    sword.y += sword.dy * SWORD_SPEED * dt;
+    for (const e of foesOf(sword.from)) {
+      if (sword.hit.has(e) || Math.hypot(e.x - sword.x, e.y - sword.y) > W * 0.55) continue;
+      sword.hit.add(e);
+      hit(sword.from, e, 300, 'true', false, false);
+    }
+    sword.el.setAttribute('transform', `translate(${sword.x},${sword.y}) rotate(${sword.angle})`);
+    if (sword.x < -W || sword.x > BOARD_W + W || sword.y < -R || sword.y > BOARD_H + R) {
+      sword.el.remove();
+      return false;
+    }
+    return true;
+  });
+}
+
+// 死靈法師：戰鬥開始時場地邊緣有紫色飄動的煙霧；敵人或友軍（不含召喚物）死亡時，在原地復活並轉為友軍，一個單位只能觸發一次
+function buildSmoke() {
+  const perimeter = 2 * (BOARD_W + BOARD_H);
+  combat.smoke = Array.from({ length: 40 }, (_, i) => {
+    const u = i / 40 * perimeter;
+    const [x, y] = u < BOARD_W ? [u, 0] : u < BOARD_W + BOARD_H ? [BOARD_W, u - BOARD_W] : u < 2 * BOARD_W + BOARD_H ? [2 * BOARD_W + BOARD_H - u, BOARD_H] : [0, perimeter - u];
+    const el = svgEl('circle', { fill: '#9b4dde' });
+    el.style.filter = 'blur(12px)';
+    effectLayer.append(el);
+    return { el, x, y, phase: Math.random() * 6.28, size: 38 + Math.random() * 30 };
+  });
+}
+
+function drawSmoke() {
+  if (!combat.smoke) return;
+  if (!combat.fighters.some(f => !f.dead && isLegend3(f, '死靈法師'))) {      // 死靈法師倒下，煙霧散去
+    combat.smoke.forEach(({ el }) => el.remove());
+    combat.smoke = null;
+    return;
+  }
+  for (const smoke of combat.smoke) {
+    const t = combat.clock * 0.8 + smoke.phase;
+    smoke.el.setAttribute('cx', smoke.x + Math.sin(t) * 32);
+    smoke.el.setAttribute('cy', smoke.y + Math.cos(t * 0.7) * 32);
+    smoke.el.setAttribute('r', smoke.size * (1 + 0.2 * Math.sin(t * 1.3)));
+    smoke.el.setAttribute('opacity', 0.3 + 0.12 * Math.sin(t * 1.7));
+  }
+}
+
+function reviveDead(dead) {
+  if (dead.summon || dead.revived || combat.noRevive) return;
+  const necro = combat.fighters.find(f => !f.dead && isLegend3(f, '死靈法師'));
+  if (!necro) return;
+  const cell = combat.occupied.has(dead.cell) ? freeCellsNear(dead.cell, 1)[0] : dead.cell;
+  if (cell === undefined) return;
+  const raised = makeFighter(necro.side, cell, { ...dead.unit, items: [...(dead.unit.items ?? [])] });
+  raised.revived = true;
+  occupy(cell, raised);
+  combat.fighters.push(raised);
+  initItems(raised);
+  buildFighterView(raised, combat.fighters.length - 1);
+  pulse(centerOf(cell), 1, '#9b4dde');
+  addFloat(raised, '復活', '#c77dff', false);
+}
+
+// 時間掌控者：生命低於 99% 時時間暫停 2 秒（只有他能動）→ 時間快速倒回戰鬥 30 秒、所有角色快速回滿血 → 除了他，所有角色受到 9999 真傷（無視減傷）。沒有次數限制，只要生命又低於 99% 就會再次觸發
+const TIME_STOP_PAUSE = 2;
+const TIME_STOP_REWIND = 0.6;
+function checkTimeStop() {
+  if (combat.result) return;
+  const keeper = combat.fighters.find(f => !f.dead && isLegend3(f, '時間掌控者') && f.hp < f.stats.hp * 0.99);
+  if (!keeper) return;
+  combat.timeStop = { keeper, phase: 'pause', t: 0 };
+  for (const f of combat.fighters) if (f !== keeper && !f.dead) f.view.style.filter = 'grayscale(1) brightness(.7)';
+  addFloat(keeper, '時間暫停', '#9be7ff', false);
+}
+
+function stepTimeStop(dt) {
+  const stop = combat.timeStop;
+  stop.t += dt;
+  if (stop.phase === 'pause') {
+    if (stop.t < TIME_STOP_PAUSE) return;
+    stop.phase = 'rewind';
+    stop.t = 0;
+    stop.shift = [combat.shift, combat.clock - BATTLE_DELAY];          // 時間條從現在倒回滿格
+    stop.hp = combat.fighters.filter(f => !f.dead).map(f => [f, f.hp]);
+    for (const f of combat.fighters) f.view.style.filter = '';
+    return;
+  }
+  const p = Math.min(1, stop.t / TIME_STOP_REWIND);
+  combat.shift = stop.shift[0] + (stop.shift[1] - stop.shift[0]) * p;
+  for (const [f, hp] of stop.hp) if (!f.dead) f.hp = hp + (f.stats.hp - hp) * p;
+  if (p < 1) return;
+  combat.timeStop = null;
+  combat.noRevive = true;
+  for (const f of combat.fighters.filter(f => !f.dead && f !== stop.keeper)) {
+    if (f.dead) continue;                                               // 召喚者死亡時召喚物已經一併消失
+    f.shields = [];
+    f.hp = 0;
+    addFloat(f, '9999', EFFECT_COLORS.true, true);
+    TYPES[f.unit.card.type].ghost ? removeFighter(f) : die(f, stop.keeper);
+  }
+  combat.noRevive = false;
+}
+
+/* ----- 戰鬥開始（按下戰鬥開始後等 BATTLE_DELAY 秒才算）與增幅裝置的戰鬥效果 ----- */
+const aliveOf = side => combat.fighters.filter(f => !f.dead && f.side === side && !f.summon);   // 召喚物不算角色
+
+// 控制效果：生命拳套免疫
+function stun(f, seconds, label = '暈眩') {
+  if (f.dead || has(f, 'lifeGlove')) return;
+  f.stunUntil = Math.max(f.stunUntil, combat.clock + seconds);
+  addFloat(f, label, '#fff', false);
+}
+
+// 排程：battleTime 是開戰後的秒數
+const schedule = (battleTime, fn) => combat.timers.push({ at: BATTLE_DELAY + battleTime, fn });
+
+function onBattleStart() {
+  const allies = aliveOf('ally');
+  const foes = aliveOf('enemy');
+  combat.fighters.forEach(initItems);       // 敵人的裝備也要生效
+  startLegends();
+  if (hasAug('lone')) for (const f of allies) f.fx.loneStart = allies.every(a => a === f || distance(cellOf(f), cellOf(a)) > 2);   // 獨行俠：戰鬥開始時周圍兩格沒有友軍
+
+  // 增幅裝置：傷害來源是隊伍本身（sys），不會觸發擊殺獎勵
+  const sys = { side: 'ally', sys: true, stats: { damageUp: 0, lifesteal: 0, hp: 1 }, items: [], fx: {}, hp: 1, dead: false, x: 0, y: 0, hitBy: new Map() };
+  if (hasAug('burn')) {
+    combat.burnUntil = BATTLE_DELAY + 10;
+    for (let t = 1; t <= 10; t++) schedule(t, () => aliveOf('enemy').forEach(e => hit(sys, e, 5, 'true', false, false)));
+  }
+  if (hasAug('judgement')) {
+    for (const t of [10, 20]) schedule(t, () => aliveOf('enemy').sort((a, b) => a.hp - b.hp).slice(0, 2)
+      .forEach(e => hit(sys, e, (e.stats.hp - e.hp) * 0.15, 'magic', false, false)));
+  }
+  if (hasAug('fear')) foes.filter(e => Math.floor(e.cell / COLS) === 0).forEach(e => stun(e, 3));   // 敵方最後面那一排
+  if (hasAug('medusa')) foes.forEach(e => stun(e, 3, '石化'));
+  if (hasAug('guard')) {
+    for (const f of allies) {
+      const n = allies.filter(a => a !== f && distance(f.cell, a.cell) <= 1).length;
+      if (n) { addShield(f, 40 * n); addFloat(f, `+${40 * n}`, EFFECT_COLORS.shield, false); }
+    }
+  }
+  if (hasAug('bestMoment')) {
+    allies.forEach(f => { f.stats.damageUp += 20; f.stats.damageDown += 20; });
+    for (let t = 1; t <= 10; t++) schedule(t, () => aliveOf('ally').forEach(f => { f.stats.damageUp -= 2; f.stats.damageDown -= 2; }));
+  }
+  startSynergies(allies, foes, sys);
+}
+
+function runTimers() {
+  for (let i = 0; i < combat.timers.length;) {
+    const timer = combat.timers[i];
+    if (combat.clock < timer.at) { i++; continue; }
+    combat.timers.splice(i, 1);
+    timer.fn();
+  }
+}
+
+// 獨行俠：周圍兩格沒有友軍的角色生命 +100、攻速 +20%；場上只剩一位時翻倍，並加物攻魔攻 +25、減傷 +10%、吸血 +10%
+const loneBuff = lvl => ({ hp: 100 * lvl, speed: 20 * lvl, atk: lvl === 2 ? 25 : 0, down: lvl === 2 ? 10 : 0, steal: lvl === 2 ? 10 : 0 });
+function loneTick() {
+  const allies = aliveOf('ally');
+  for (const f of allies) {
+    const lvl = f.fx.loneStart ? (allies.length === 1 ? 2 : 1) : 0;      // 第一段只在戰鬥開始時判定（見 onBattleStart）；之後只剩一位才升到第二段
+    const old = f.fx.lone ?? 0;
+    if (lvl === old) continue;
+    f.fx.lone = lvl;
+    const now = loneBuff(lvl);
+    const was = loneBuff(old);
+    f.stats.hp += now.hp - was.hp;
+    f.hp = now.hp > was.hp ? f.hp + now.hp - was.hp : Math.min(f.hp, f.stats.hp);
+    f.fx.loneSpeed = now.speed;
+    f.stats.physAtk += now.atk - was.atk;
+    f.stats.magicAtk += now.atk - was.atk;
+    f.stats.damageDown += now.down - was.down;
+    f.stats.lifesteal += now.steal - was.steal;
+  }
+}
+
+function battleFrame(time) {
+  const dt = Math.min((time - combat.last) / 1000, 0.05);
+  combat.last = time;
+  if (combat.timeStop) stepTimeStop(dt);       // 時間暫停：除了時間掌控者，任何東西都不動
+  else simulate(dt);
+  updateTimer();
+  for (const f of combat.fighters) if (!f.dead) drawFighter(f);
+  if (selected && combat.clock >= combat.nextDetail) {   // 戰鬥中數值會變（裝備、元素格子…），詳情定時更新
+    combat.nextDetail = combat.clock + 0.2;
+    renderDetail();
+  }
+  if (combat.result && combat.clock >= combat.endAt) finishBattle();
+  else combat.frame = requestAnimationFrame(battleFrame);
+}
+
+// 戰鬥時間（不含開戰前的等待）；時間掌控者讓時間倒回去時 shift 會變大
+const battleTime = () => combat.clock - BATTLE_DELAY - combat.shift;
+
+function simulate(dt) {
+  const before = combat.clock;
+  combat.clock += dt;
+  const active = Math.max(0, combat.clock - Math.max(before, BATTLE_DELAY));   // 開戰後的 BATTLE_DELAY 秒內不行動
+
+  const alive = side => aliveOf(side).length > 0;
+  if (!combat.started && combat.clock >= BATTLE_DELAY) {                       // 一秒過完才算戰鬥開始
+    combat.started = true;
+    onBattleStart();
+  }
+  if (combat.started) {
+    runTimers();
+    if (hasAug('lone')) loneTick();
+    const t = battleTime();                                                    // 加時賽：每 0.5 秒增傷 +5%，吸血減半（見 lifestealOf）
+    combat.overtime = t >= BATTLE_TIME;
+    combat.otBonus = combat.overtime ? 5 * Math.floor((t - BATTLE_TIME) / 0.5) : 0;
+    checkTimeStop();
+  }
+  if (active > 0) for (const f of combat.fighters) {      // 先算每秒回魔和裝備效果，這一幀的行動才會用到新的數值
+    if (f.dead) continue;
+    if (f.stats.manaRegen) gainMana(f, f.stats.manaRegen * active);   // 每秒回魔（裝備、三星傳說）
+    if (f.items.length) itemTick(f, active);
+    synergyTick(f, active);
+  }
+  if (active > 0) for (const f of combat.fighters) if (!f.dead) advance(f, active);
+  moveBullets(dt);
+  moveSwords(dt);
+  drawSmoke();
+  if (!combat.result && !(alive('ally') && alive('enemy'))) declareResult(alive('ally'));
+  else if (!combat.result && battleTime() >= BATTLE_TIME + OVERTIME) declareResult(false);   // 加時賽也沒分出勝負：戰敗
+  combat.effects = combat.effects.filter(effect => {
+    effect.age += dt;
+    if (effect.age >= effect.life) {
+      effect.el.remove();
+      return false;
+    }
+    effect.update(effect.el, effect.age / effect.life);
+    return true;
+  });
+}
+
+// 時間條：每個等待階段（戰鬥前 1 秒、戰鬥 30 秒、加時賽 15 秒、結束後 2 秒）從滿倒數到空，右邊顯示剩餘秒數；不在戰鬥中時是滿的、沒有數字
+function updateTimer() {
+  let remain = null;
+  let total = 1;
+  if (combat) {
+    const t = battleTime();
+    if (combat.result) [remain, total] = [combat.endAt - combat.clock, RESULT_DELAY];
+    else if (t < 0) [remain, total] = [-t, BATTLE_DELAY];
+    else if (t < BATTLE_TIME) [remain, total] = [BATTLE_TIME - t, BATTLE_TIME];
+    else [remain, total] = [BATTLE_TIME + OVERTIME - t, OVERTIME];
+  }
+  $('timer').querySelector('i').style.width = `${remain === null ? 100 : Math.max(0, Math.min(1, remain / total)) * 100}%`;
+  $('timer').querySelector('b').textContent = remain === null ? '' : Math.max(0, Math.ceil(remain - 1e-9));
+}
+
+// 分出勝負：不顯示任何文字，等 RESULT_DELAY 秒後進入下一回合；戰敗要扣的生命現在算好
+function declareResult(won) {
+  combat.result = won ? '勝利' : '戰敗';
+  combat.endAt = combat.clock + RESULT_DELAY;
+  if (!won) combat.loss = STAGE_LOSS[stage - 1] + (roundInfo().kind === 'pvp' ? aliveOf('enemy').length : 0);
+}
+
+// 戰鬥結束 = 新回合開始：先扣生命、判斷結束，再發放回合收入、加經驗並判斷升級，用新等級的機率免費刷新商店
+function finishBattle() {
+  const lost = combat.result === '戰敗';
+  if (roundInfo().kind === 'pvp') {          // 非野怪：勝利得 1 金幣，並更新連勝連敗
+    if (!lost) gold += 1;
+    streak = lost ? Math.min(streak, 0) - 1 : Math.max(streak, 0) + 1;
+  }
+  if (combat.tiers['討伐隊'] >= 3) bounty += 7 * aliveOf('ally').length;   // 討伐隊 6：戰鬥結束後每剩餘一個友軍再獲得報酬
+  fightLayer.replaceChildren();
+  effectLayer.replaceChildren();
+  const loss = combat.loss;
+  combat = null;
+  inBattle = false;
+  updateTimer();
+  if (lost) playerHp = Math.max(0, playerHp - loss);
+  if (playerHp <= 0) return endGame('lose'), render();
+  if (stage === STAGES && round === roundsIn(stage)) return endGame('win'), render();
+  if (++round > roundsIn(stage)) { stage++; round = 1; }
+  roundCount++;
+  gold += Math.min(INTEREST_MAX, Math.floor(gold / INTEREST_UNIT)) + (Math.abs(streak) >= STREAK_NEED ? 1 : 0);
+  gold += (hasAug('pickup') ? 1 : 0) + (hasAug('rich') ? 5 : 0);
+  if (roundCount >= meditateAt) { gainExp(12); meditateAt = Infinity; }
+  gainExp(ROUND_EXP);
+  refreshShop();
+  merge();                             // 戰鬥結束後補做場上角色的合成
+  render();
+  claimBounty();
+  if (roundInfo().augment) offerAugment();
+}
+
+// 討伐隊的報酬到達門檻：新回合開始時發放獎勵（獎勵球掉進場地，和骰子獎勵一樣）
+const BOUNTY = [
+  [10, () => rewardGold(5)],
+  [25, () => { rewardItem(randomBasic()); rewardGold(3); }],
+  [50, () => { rewardItem(randomBasic()); for (let i = 0; i < 2; i++) rewardUnit(randomCard(2), 1); }],
+  [85, () => rewardGold(12)],
+  [140, () => { rewardItem('couponBasic'); rewardGold(6); }],
+  [200, () => { rewardItem(randomAdvanced()); rewardItem(randomBasic()); }],
+  [275, () => { for (let i = 0; i < 2; i++) rewardUnit(randomCard(3), 1); rewardGold(4); }],
+  [360, () => rewardGold(25)],
+  [500, () => { rewardUnit(randomCard(4), 1); rewardItem('couponAdv'); for (let i = 0; i < 2; i++) rewardItem(randomBasic()); }],
+  [700, () => { for (let i = 0; i < 2; i++) rewardUnit(randomCard(3), 2); rewardGold(30); for (let i = 0; i < 2; i++) rewardItem('couponAdv'); }],
+  [1000, () => { rewardQueue.push({ type: 'gold', amount: 50 }); rewardUnit(randomCard(4), 2); }],
+  [1500, () => { rewardUnit(randomCard(4), 3); rewardQueue.push({ type: 'gold', amount: 100 }); for (let i = 0; i < 3; i++) rewardItem('couponAdv'); }],
+];
+function claimBounty() {
+  const before = bountyDone;
+  while (bountyDone < BOUNTY.length && bounty >= BOUNTY[bountyDone][0]) BOUNTY[bountyDone++][1]();
+  if (bountyDone > before) flushRewards();
+}
+
+// 戰鬥中只能調整備戰區
+const locked = i => inBattle && i < BOARD_SIZE;
+
+/* ---------- 畫面更新 ---------- */
+function renderDetail() {
+  // 被合成掉（或戰鬥結束後敵人消失）就收起面板
+  if (selected && !units.includes(selected) && !combat?.fighters.some(f => f.unit === selected)) selected = null;
+  $('detail').hidden = !selected || !!openSyn;       // 羈絆說明打開時，左上角改顯示羈絆
+  if (!selected) return;
+
+  const { card, star } = selected;
+  const fighter = combat?.fighters.find(f => f.unit === selected);
+  const base = statsOf(selected);
+  const stats = fighter ? liveStats(fighter) : units.slice(0, BOARD_SIZE).includes(selected) ? allyStats(selected) : base;
+  const type = TYPES[card.type];
+  const quality = type.monster ? { name: '野怪', color: '#b08a60' } : type.summon ? { name: '召喚物', color: '#9aa4b2' } : type.tree ? { name: '羈絆', color: '#3f8f3f' } : QUALITIES[card.quality];
+  // 技能說明與詳情算式：數字用效果顏色；X 為物攻、魔攻或生命 × 比例；最右邊列出各星級基礎值，目前星級用白色
+  const paint = (text, color) => `<b style="color:${color}">${text}</b>`;
+  const info = SKILLS[card.type];
+  const vals = info && skillValues(card.type, star, stats);
+  // 算式：基礎值 + X（物攻、魔攻、生命 × 比例）；unit 是數字後面的單位
+  const breakdown = spec => {
+    const { kind, base, bonus = {}, unit = '', calc, step } = spec;
+    const color = EFFECT_COLORS[kind];
+    if (calc) return `${paint(base, color)}+${paint(calc(star, stats) - base, color)}(${step})`;
+    const extra = Object.entries(bonus).map(([key, ratio]) => stats[key] * ratio).reduce((sum, n) => sum + n, 0);
+    const parts = Object.entries(bonus).map(([key, ratio]) => paint(`${BONUSES[key].name}${fmt(ratio * 100)}%`, BONUSES[key].color)).join('+');
+    return `${paint(`${Array.isArray(base) ? base[star - 1] : base}${unit}`, color)}${parts ? `+${paint(`${(keepDecimals(spec) ? fmtDec : fmt)(extra)}${unit}`, color)}(${parts})` : ''}`;
+  };
+  // 說明裡的 {名稱} 換成算好的數字，{名稱+} 換成完整算式
+  const skill = info ? info.text.map(text => text.replace(/\{(\w+)(\+?)\}/g, (_, key, full) =>
+    full ? breakdown(info.v[key]) : paint((keepDecimals(info.v[key]) ? fmtDec : fmt)(vals[key]), EFFECT_COLORS[info.v[key].kind]))) : [];
+  const formula = info ? Object.values(info.v).filter(({ base, bonus, calc }) => Array.isArray(base) || bonus || calc).map(spec => {
+    const bases = Array.isArray(spec.base) ? `<span>(${spec.base.map((value, i) => i === star - 1 ? `<span class="now">${value}</span>` : value).join('/')})</span>` : '';
+    return `<div><span>${spec.label}=${breakdown(spec)}</span>${bases}</div>`;
+  }) : [];
+  const hpNow = fighter ? Math.ceil(fighter.hp) : stats.hp;
+  const shieldNow = fighter ? Math.ceil(fighter.shield) : 0;
+  const hpTotal = Math.max(stats.hp, hpNow + shieldNow);      // 有護盾超過最大生命時，整條按總量縮放
+  const manaNow = fighter ? Math.min(stats.mana, Math.floor(fighter.mana)) : 0;
+  const barPct = (value, total) => total > 0 ? Math.min(100, value / total * 100) : 0;
+  const hpPct = barPct(hpNow, hpTotal);
+  const bars = type.ghost ? '' : `<div class="bar" title="生命"><i style="width:${hpPct}%;background:#4ade5f"></i>` +
+    (shieldNow > 0 ? `<i style="left:${hpPct}%;width:${barPct(shieldNow, hpTotal)}%;background:#e8e8e8"></i>` : '') +
+    `${ICONS.hp}<b>${fmt(hpNow + shieldNow)}/${fmt(stats.hp)}</b></div>` +
+    (stats.mana > 0 ? `<div class="bar" title="魔力"><i style="width:${barPct(manaNow, stats.mana)}%;background:#3d8bff"></i>` +
+      `${ICONS.mana}<b>${fmt(manaNow)}/${fmt(stats.mana)}</b><span title="每秒回魔">${ICONS.manaRegen}+${fmt(stats.manaRegen)}</span></div>` : '');   // 沒有魔力的角色不顯示魔力條
+  const html = `
+    <div class="head">${unitIcon(card, star)}<b>${type.name}</b><span style="background:${quality.color}">${quality.name}</span>
+      ${units.includes(selected) && !type.tree ? `<div class="equips">${Array.from({ length: MAX_ITEMS }, (_, i) => {
+        const id = selected.items?.[i];
+        const dragging = drag?.moved && drag.src?.unit === selected && drag.src.idx === i;
+        return `<div class="eq" data-eq="${i}">${id && !dragging ? itemIcon(id) : ''}</div>`;
+      }).join('')}</div>` : ''}
+      <div class="syns">${type.synergies.map(id => synergyIcon(id, 1, SYNERGIES[id].name)).join('')}</div></div>
+    ${bars}
+    ${type.job ? `<div class="job"><b>職業：${type.job}</b>　${JOBS[type.job]}</div>` : ''}
+    <div class="grid">${STAT_ROWS.map(([key, name, unit = '']) =>
+      `<div title="${name}"${stats[key] > base[key] ? ' class="up"' : ''}>${ICONS[key]}${(key === 'speed' ? fmtDec : fmt)(stats[key])}${unit}</div>`).join('')}</div>
+    ${info ? `<hr>
+    <div class="skill"><b>技能：</b><br>${skill.join('<br>')}</div>
+    <div class="formula">${formula.join('')}</div>` : ''}`;   // 野怪、召喚物沒有技能
+  if (html !== detailHtml) {            // 內容沒變就不重建，避免戰鬥中定時更新時打斷點擊
+    detailHtml = html;
+    $('detail').innerHTML = html;
+  }
+}
+
+// 六角形羈絆圖示；tier > 0 亮起，label 是下方的小字
+function synergyIcon(id, tier, label) {
+  return `<div class="syn${tier ? ' on' : ''}" data-syn="${id}" title="${SYNERGIES[id].name}">` +
+    `<svg viewBox="0 0 49 56"><polygon class="hexf" points="24.5,1.5 47.5,14.75 47.5,41.25 24.5,54.5 1.5,41.25 1.5,14.75"/>` +
+    `<svg x="10.5" y="14" width="28" height="28" viewBox="0 0 24 24">${SYNERGIES[id].icon}</svg></svg>${label ? `<span>${label}</span>` : ''}</div>`;
+}
+
+function renderSynergies() {
+  $('synergies').innerHTML = synergyStatus().sort((a, b) => b.tier - a.tier || b.count - a.count).map(({ id, count, tier }) => {
+    const { steps } = SYNERGIES[id];
+    return synergyIcon(id, tier, `${count}/${steps.find(step => step > count) ?? steps.at(-1)}`);
+  }).join('');
+  // 排到裝備欄上方就換到旁邊一欄，不能蓋住裝備格
+  const box = $('synergies');
+  const first = box.firstElementChild;
+  if (!first) return;
+  const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
+  const room = $('inventory').getBoundingClientRect().top - box.getBoundingClientRect().top;
+  box.style.gridTemplateRows = `repeat(${Math.max(1, Math.floor((room + gap) / (first.offsetHeight + gap)))}, auto)`;
+}
+addEventListener('resize', renderSynergies);
+
+// 裝備欄：拖曳中的裝備在原位置不顯示
+function buildInventory() {
+  $('inventory').innerHTML = inventory.map((_, i) => `<div class="inv" data-inv="${i}"></div>`).join('');
+}
+
+// 格子本身不重建（拖曳中按下的元素不能被移除，否則手機瀏覽器會收不到放開事件），只更新裡面的圖示
+function renderInventory() {
+  $('inventory').childNodes.forEach((slot, i) => {
+    const id = inventory[i];
+    slot.innerHTML = id && !(drag?.moved && drag.src?.inv === i) ? itemIcon(id) + (isTool(id) ? `<i class="cnt">${toolCount[id]}</i>` : '') : '';
+  });
+}
+
+// 裝備欄放不下：外框短暫變紅
+function warnItems() {
+  $('inventory').classList.add('full');
+  setTimeout(() => $('inventory').classList.remove('full'), 500);
+}
+
+// 點擊羈絆或裝備後的說明視窗
+function renderSynPop() {
+  $('synPop').hidden = !openSyn;
+  if (!openSyn) return;
+  const { name, steps, text, byStar } = SYNERGIES[openSyn];
+  const status = synergyStatus().find(s => s.id === openSyn) ?? { count: 0, tier: 0 };
+  const roster = CARDS.filter(card => TYPES[card.type].synergies.includes(openSyn)).sort((a, b) => a.quality - b.quality);   // 同羈絆的角色，品質由低到高
+  const extra = { '討伐隊': `報酬：${bounty}/${BOUNTY[bountyDone]?.[0] ?? BOUNTY.at(-1)[0]}`, '世界秩序': `已獲得物攻 +${worldBonus}　魔攻 +${worldBonus}` }[openSyn];
+  $('synPop').innerHTML = `<div class="title">${synergyIcon(openSyn, status.tier)}<span>${name}</span><span style="color:#aaa;font-size:.3rem">${status.count}${byStar ? ' 星' : ' 個角色'}</span></div>` +
+    steps.map((step, i) => `<div class="tier${status.tier > i ? ' on' : ''}"><b>(${step}${byStar ? '星' : ''})</b> ${text[i]}</div>`).join('') +
+    (extra ? `<div class="extra">${extra}</div>` : '') +
+    `<div class="roster">${roster.map(card => `<div class="rc" title="${TYPES[card.type].name}" style="border-color:${QUALITIES[card.quality].color}"><svg viewBox="-36 -30 72 72">${unitShape(card, 0)}</svg></div>`).join('')}</div>`;
+}
+
+function render() {
+  syncTrees();
+  countText.textContent = `${boardCount()}/${level}`;
+  slotViews.forEach((view, i) => {
+    const unit = drag?.moved && drag.kind === 'unit' && drag.from === i ? null : units[i];   // 拖曳中原位置的角色不顯示，只留手上的
+    const onBoard = i < BOARD_SIZE;   // 戰鬥中場上的角色改由戰鬥圖層畫
+    view.innerHTML = !unit || (onBoard && inBattle) ? '' : onBoard ? unitShape(unit.card, unit.star) + itemsSvg(unit.items) : unitIcon(unit.card, unit.star) + itemsRow(unit.items);
+  });
+
+  cardViews.forEach((view, i) => {
+    const card = shop[i];
+    const up = card ? upgradeStar(card) : 0;
+    const effect = !card ? '' : up ? `<div class="ring${up === 3 ? ' gold' : ''}"></div><div class="stars">${'★'.repeat(up)}</div>`
+      : units.some(u => u?.card === card) ? '<div class="shine"></div>' : '';
+    const html = card
+      ? `<em>${COIN}${priceOf(card)}</em>${unitIcon(card)}${effect}`
+      : '';
+    if (view.dataset.html !== html) {       // 內容沒變就不重畫，光和繞圈的動畫才不會每次更新都從頭開始
+      view.innerHTML = html;
+      view.dataset.html = html;
+    }
+    view.style.setProperty('--q', card ? QUALITIES[card.quality].color : 'transparent');
+    view.disabled = !card || !canBuy(card);
+  });
+
+  const maxed = level === MAX_LEVEL;
+  $('level').textContent = `Lv.${level} ${maxed ? 'MAX' : `${exp}/${EXP_NEED[level - 1]}`}`;
+  $('gold').innerHTML = `${COIN}${gold}`;
+  $('odds').innerHTML = ODDS[level - 1].map((rate, i) => {
+    const { name, color } = QUALITIES[i];
+    return `<span style="color:${color}" title="${name}"><i style="background:${color}"></i>${rate}%</span>`;
+  }).join('');
+  $('refresh').innerHTML = `刷新<br>${COIN}${refreshCost()}`;
+  $('refresh').disabled = gold < refreshCost();
+  $('levelUp').innerHTML = maxed ? '已滿級' : `提升等級<br>${COIN}${expCost()}`;
+  $('levelUp').disabled = maxed || gold < expCost();
+  const noFighter = !boardCount();
+  $('battle').innerHTML = `<b>⚔</b>${inBattle ? '戰鬥中' : '開始戰鬥'}<i class="${streak > 0 ? 'win' : streak < 0 ? 'lose' : ''}">${Math.abs(streak)}</i>`;
+  $('battle').disabled = inBattle || noFighter || !!gameOver;     // 開始後無法自行結束，要等分出勝負
+  $('hint').textContent = emptyBenchSlot() < 0 ? '備戰區已滿' : noFighter ? '場上沒有角色' : '';
+  renderInventory();
+  renderSynergies();
+  renderDetail();
+  renderSynPop();
+  renderItemInfo();
+  renderGoldInfo();
+  renderAugInfo();
+  renderHud();
+}
+
+/* ---------- 拖曳移動 ---------- */
+function slotAt(element) {
+  const target = element?.closest('[data-slot]');
+  return target ? Number(target.dataset.slot) : null;
+}
+
+function moveGhost(e) {
+  drag.ghost.style.left = `${e.clientX}px`;
+  drag.ghost.style.top = `${e.clientY}px`;
+}
+
+// 開始拖曳（按住不動 = 點擊，放開時才顯示說明；移動超過一點距離才算拖曳）
+function startDrag(e, info, icon) {
+  try { document.body.setPointerCapture(e.pointerId); } catch {}   // 之後的移動與放開都由 body 接收，不受畫面重繪影響
+  const ghost = document.createElement('div');
+  ghost.id = 'ghost';
+  ghost.style.display = 'none';
+  ghost.innerHTML = icon;
+  document.body.appendChild(ghost);
+  if (sweep) endSweep({ pointerId: sweep.pointer });
+  drag = { ...info, pointer: e.pointerId, ghost, startX: e.clientX, startY: e.clientY, moved: false };
+}
+
+// 按住螢幕滑動，滑過的金幣一起領取（只有金幣；獎勵球仍要一個一個點）。開始拖曳角色或裝備就不滑動領取
+let sweep = null;                // { pointer, x, y, taken }：目前按住滑動中的手指、上一個位置、已領但還沒移除的金幣元素
+function sweepTo(x, y) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x - sweep.x, y - sweep.y) / 12));   // 手指滑太快時，把路線切成小段逐點檢查，才不會漏掉
+  let got = false;
+  for (let i = 1; i <= steps; i++) {
+    const el = document.elementFromPoint(sweep.x + (x - sweep.x) * i / steps, sweep.y + (y - sweep.y) * i / steps)?.closest?.('.orb');
+    const orb = el && orbs.find(o => o.el === el);
+    if (orb?.reward.type !== 'coin') continue;
+    orb.el.style.display = 'none';          // 手指按著時不能移除元素：觸控事件會跟著元素消失，後面就滑不動了；放開手再移除
+    sweep.taken.push(orb.el);
+    orbs.splice(orbs.indexOf(orb), 1);
+    gold++;
+    got = true;
+  }
+  sweep.x = x;
+  sweep.y = y;
+  if (got) render();
+}
+const endSweep = e => {
+  if (!sweep || sweep.pointer !== e.pointerId) return;
+  sweep.taken.forEach(el => el.remove());
+  sweep = null;
+};
+addEventListener('pointerup', endSweep);
+addEventListener('pointercancel', endSweep);
+
+addEventListener('pointerdown', e => {
+  pointerDownAt = performance.now();
+  if (drag) endDrag({ pointerId: drag.pointer, type: 'pointercancel' });   // 上一次拖曳沒收到放開事件：先取消，避免卡住
+  if (sweep) endSweep({ pointerId: sweep.pointer });
+  e.target.releasePointerCapture?.(e.pointerId);     // 觸控預設會把事件綁在按下的元素上，放掉才能一路滑過其他金幣
+  sweep = e.isPrimary && $('modal').hidden && !e.target.closest?.('button') ? { pointer: e.pointerId, x: e.clientX, y: e.clientY, taken: [] } : null;
+  if (sweep) sweepTo(e.clientX, e.clientY);
+  const recipe = openItem && e.target.closest?.('[data-rcp]');   // 點合成列表裡的高級裝：另外顯示它的說明，原本的說明保留
+  if (recipe) {
+    openItem.sub = recipe.dataset.rcp;
+    renderItemInfo();
+    return;
+  }
+  const synergy = e.target.closest?.('[data-syn]');   // 點羈絆圖示打開效果說明，再點任何地方關閉
+  const goldTap = $('modal').hidden && e.target.closest?.('#gold');   // 點金幣打開利息說明
+  const augTap = $('modal').hidden && e.target.closest?.('[data-aug]');   // 點右方增幅裝置：說明顯示在旁邊
+  if (synergy || goldTap || augTap || openSyn || openItem || openGold || openAug) {
+    openSyn = synergy && !$('synPop').contains(e.target) ? synergy.dataset.syn : null;
+    openItem = null;
+    openGold = goldTap && !openGold ? goldTap.getBoundingClientRect() : null;
+    openAug = augTap && !openAug ? { id: augTap.dataset.aug, rect: augTap.getBoundingClientRect() } : null;
+    renderGoldInfo();
+    renderAugInfo();
+    renderSynPop();
+    renderDetail();
+    renderItemInfo();
+    return;
+  }
+  const inv = e.target.closest?.('[data-inv]');       // 裝備欄的裝備
+  if (inv) {
+    const slot = Number(inv.dataset.inv);
+    if (inventory[slot]) startDrag(e, { kind: 'item', id: inventory[slot], src: { inv: slot }, rect: inv.getBoundingClientRect() }, itemIcon(inventory[slot]));
+    return;
+  }
+  const eq = e.target.closest?.('[data-eq]');         // 角色身上的裝備（戰鬥中場上角色只能查看）
+  if (eq) {
+    const idx = Number(eq.dataset.eq);
+    const id = selected.items?.[idx];
+    if (id) startDrag(e, { kind: 'item', id, src: { unit: selected, idx }, fixed: locked(units.indexOf(selected)), rect: eq.getBoundingClientRect() }, itemIcon(id));
+    return;
+  }
+  const fighter = e.target.closest?.('[data-fighter]');   // 戰鬥中點角色查看詳細面板
+  if (fighter) {
+    selected = combat.fighters[fighter.dataset.fighter].unit;
+    renderDetail();
+    return;
+  }
+  const from = slotAt(e.target);
+  if (from === null) return;
+  const unit = locked(from) ? null : units[from];
+  if (!unit) {                   // 點空格子（或戰鬥中鎖定的格子）收起詳細面板
+    selected = null;
+    render();
+    return;
+  }
+  startDrag(e, { kind: 'unit', from, unit }, unitIcon(unit.card, unit.star));
+});
+
+// 場上人數已滿：數字短暫變紅
+function warnFull() {
+  countText.setAttribute('fill', '#ff3b3b');
+  countText.setAttribute('opacity', .6);
+  setTimeout(() => { countText.setAttribute('fill', '#fff'); countText.setAttribute('opacity', .3); }, 500);
+}
+
+// 指標是否在垃圾桶上
+function overTrash(e) {
+  const box = $('trash').getBoundingClientRect();
+  return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+}
+
+addEventListener('pointermove', e => {
+  if (sweep?.pointer === e.pointerId) {
+    if (e.pointerType === 'mouse' && !e.buttons) endSweep(e);   // 滑鼠在視窗外放開時收不到放開事件
+    else if (!drag) sweepTo(e.clientX, e.clientY);
+  }
+  if (drag?.pointer !== e.pointerId) return;
+  if (drag.fixed) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > DRAG_DISTANCE) {
+    drag.moved = true;
+    drag.ghost.style.display = '';
+    if (drag.kind === 'unit' && !drag.unit.tree) {     // 大樹不能賣
+      $('trash').querySelector('.price').innerHTML = `${COIN}${SELL_PRICES[drag.unit.card.quality][drag.unit.star - 1]}`;
+      $('trash').hidden = false;
+    }
+    render();
+  }
+  if (!drag.moved) return;
+  moveGhost(e);
+  if (drag.kind === 'unit') $('trash').classList.toggle('hot', overTrash(e));
+  else updateHover(e);
+});
+
+// 把裝備穿到角色身上：有空格就裝；滿了且新裝備和身上某件基礎裝備能合成，就合成那一件。成功回傳 true
+function equipOn(unit, id) {
+  const items = unit.items ||= [];
+  if (ITEMS[id].unique && items.includes(id)) return false;
+  if (items.length < MAX_ITEMS) {
+    items.push(id);
+    return true;
+  }
+  if (!isBasic(id)) return false;
+  const k = items.findIndex(other => isBasic(other) && canCombine(other, id));
+  if (k < 0) return false;
+  const result = combineItems(items[k], id);
+  if (ITEMS[result].unique && items.some((other, i) => i !== k && other === result)) return false;
+  items[k] = result;
+  onCombine();
+  return true;
+}
+
+// 拖著裝備停在另一件裝備上：能合成就跳出合成後的裝備；裝備欄裡的要停滿 COMBINE_HOVER 秒才能合成，角色身上的馬上就能合成
+function combineTarget(e) {
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const hit = unitHit(under);
+  if (hit) return unitCombineTarget(hit);
+  if (slotAt(under) !== null) return null;
+  const el = under?.closest('[data-inv], [data-eq]');
+  if (!el) return null;
+  const { id, src } = drag;
+  let other;
+  let target;
+  if (el.dataset.inv !== undefined) {
+    const slot = Number(el.dataset.inv);
+    if (src.inv === slot) return null;
+    other = inventory[slot];
+    target = { inv: slot, key: `i${slot}` };
+  } else {                                            // 角色詳情裡身上的裝備（戰鬥中場上角色不能改）
+    const unit = selected;
+    const idx = Number(el.dataset.eq);
+    if (!units.includes(unit) || (locked(units.indexOf(unit)) && !fighterOf(unit)) || (src.unit === unit && src.idx === idx)) return null;
+    other = unit.items?.[idx];
+    target = { unit, idx, key: `e${idx}` };
+  }
+  const result = other && canCombine(other, id) ? combineItems(other, id) : null;
+  if (!result) return null;
+  if (target.unit && ITEMS[result].unique && target.unit.items.some((item, i) => i !== target.idx && item === result)) return null;
+  return { target, result, el, key: target.key };
+}
+
+// 指標下方的我方角色：戰鬥中是場上還活著的戰鬥角色（會移動），其餘是格子裡的角色（戰鬥中場上的格子不算）
+function unitHit(el) {
+  const fighterEl = combat && el?.closest?.('[data-fighter]');
+  if (fighterEl) {
+    const f = combat.fighters[fighterEl.dataset.fighter];
+    return f.side === 'ally' && !f.dead && !f.summon ? { unit: f.unit, el: f.view, key: `f${fighterEl.dataset.fighter}` } : null;
+  }
+  const to = slotAt(el);
+  return to !== null && !locked(to) && units[to] && !units[to].tree ? { unit: units[to], el: slotViews[to], key: `u${to}` } : null;
+}
+
+// 戰鬥中替角色換裝備：數值（含百分比）馬上加到戰鬥數值上；戰鬥開始後才裝上的裝備，戰鬥開始時和需要符合條件的效果不會觸發（見 activeCount）
+const fighterOf = unit => combat?.fighters.find(f => f.side === 'ally' && f.unit === unit && !f.dead);
+function withFighter(unit, change) {
+  const f = fighterOf(unit);
+  const before = f && allyStats(unit);
+  const result = change();
+  if (f && result !== false) syncFighter(f, before);
+  return result;
+}
+
+function syncFighter(f, before) {
+  const after = allyStats(f.unit);
+  for (const key in after) {
+    const diff = after[key] - before[key];
+    if (diff) f.stats[key] += diff;
+  }
+  f.hp += Math.max(0, after.hp - before.hp);
+  f.mana = Math.min(f.mana, f.stats.mana);
+  const old = f.items;
+  f.items = [...(f.unit.items ?? [])];
+  f.late ??= {};
+  for (const id of new Set(f.items)) {
+    const gained = count(f, id) - old.filter(item => item === id).length;
+    f.late[id] = Math.min(count(f, id), (f.late[id] ?? 0) + (combat.started ? Math.max(0, gained) : 0));
+  }
+  f.view.innerHTML = fighterHtml(f);
+  bindFighterBars(f);
+  drawFighter(f);
+}
+
+// 拖著基礎裝備停在角色上：角色身上有能合成的基礎裝備，就預覽合成結果
+function unitCombineTarget({ unit, el, key }) {
+  const { id, src } = drag;
+  if (unit === src.unit || !isBasic(id)) return null;
+  const items = unit.items ?? [];
+  for (let idx = 0; idx < items.length; idx++) {
+    const result = canCombine(items[idx], id) ? combineItems(items[idx], id) : null;
+    if (result && !(ITEMS[result].unique && items.some((item, i) => i !== idx && item === result))) {
+      return { target: { unit, idx }, result, el, key };
+    }
+  }
+  return null;
+}
+
+function hideCombo() {
+  clearTimeout(drag?.hover?.timer);
+  $('combo').hidden = true;
+}
+
+// 裝備的說明內容：名稱、（材料）／唯一、橫線、基本屬性、橫線、效果
+function itemCard(id, withRecipe) {
+  const { name, text = [], unique, recipe, tool } = ITEMS[id];
+  const mini = other => `<svg viewBox="0 0 24 24">${itemBody(other)}</svg>${ITEMS[other].name}`;
+  const sub = !withRecipe ? '' : `<div class="sub">${tool ? '消耗品' : recipe ? `材料：${mini(recipe[0])} + ${mini(recipe[1])}` : '基礎裝備，可與其他基礎裝備合成'}</div>`;
+  return `<div class="iname"><span class="eq">${itemIcon(id)}</span><div><b>${name}</b>${unique ? '<span class="unique">唯一</span>' : ''}${sub}</div></div>` +
+    (tool ? '' : `<hr><div class="stat">${itemStatLines(id).join('')}</div>`) +
+    (text.length ? '<hr>' + text.map(line => `<div>${line}</div>`).join('') : '') +
+    (withRecipe && BASIC_IDS.includes(id) ? '<hr><div class="rcps">' + BASIC_IDS.map(other => {
+      const result = combineItems(id, other);
+      return `<div class="rcp${openItem?.sub === result ? ' on' : ''}" data-rcp="${result}">+<span class="eq">${itemIcon(other)}</span>=<span class="eq">${itemIcon(result)}</span>${ITEMS[result].name}</div>`;
+    }).join('') + '</div>' : '');
+}
+
+// 把說明框放在指定位置（rect）上方，上方放不下就放下方，左右不超出畫面
+function placeNear(box, r) {
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+  box.style.left = `${Math.min(Math.max(r.left + r.width / 2 - w / 2, 4), innerWidth - w - 4)}px`;
+  box.style.top = `${r.top - h - 6 >= 0 ? r.top - h - 6 : r.bottom + 6}px`;
+}
+
+function showCombo(hover) {
+  const box = $('combo');
+  box.className = hover.ready ? 'ready' : '';
+  box.innerHTML = itemCard(hover.result, false) + (hover.ready ? '<div class="tip">放開即可合成</div>' : `<i class="bar" style="animation-duration:${COMBINE_HOVER}s"></i>`);
+  box.hidden = false;
+  placeNear(box, hover.el.getBoundingClientRect());
+}
+
+// 點擊裝備：直接在該裝備上方顯示說明，不另外跳出視窗
+// 點金幣：下回合開始的利息（金幣利息 + 連勝連敗獎勵）和各門檻
+function renderGoldInfo() {
+  const box = $('goldInfo');
+  box.hidden = !openGold;
+  if (!openGold) return;
+  const base = Math.min(INTEREST_MAX, Math.floor(gold / INTEREST_UNIT));
+  const bonus = Math.abs(streak) >= STREAK_NEED ? 1 : 0;
+  const row = (label, value, on) => `<div class="row${on ? ' on' : ''}"><span>${label}</span><span>+${value}</span></div>`;
+  const tiers = Array.from({ length: INTEREST_MAX + 1 }, (_, i) => {
+    const from = i * INTEREST_UNIT;
+    return row(i === INTEREST_MAX ? `${from} 金幣以上` : `${from}~${from + INTEREST_UNIT - 1} 金幣`, i, i === base);
+  });
+  box.innerHTML = `<div class="head">下回合利息：<b>+${base + bonus}</b></div><hr>${tiers.join('')}<hr>` +
+    row(`${STREAK_NEED} 連勝以上`, 1, streak >= STREAK_NEED) + row(`${STREAK_NEED} 連敗以上`, 1, -streak >= STREAK_NEED);
+  placeNear(box, openGold);
+}
+
+// 點右方增幅裝置：名稱和效果；擲骰子增幅裝置另外列出這次的點數和獎勵（顯示設定的獎勵內容）
+function renderAugInfo() {
+  const box = $('augInfo');
+  box.hidden = !openAug;
+  if (!openAug) return;
+  const { name, tier, text } = AUGMENTS[openAug.id];
+  const rolled = openAug.id === 'dice' && diceInfo ? `<hr><div class="dice">${diceInfo.dice.map(d => `<i>${d}</i>`).join('')}</div>${diceInfo.lines.map(l => `<div>${l}</div>`).join('')}` : '';
+  box.innerHTML = `<b>${tierText(tier, name)}</b><hr><div>${text}</div>${rolled}`;
+  const r = openAug.rect;                // 標籤在畫面右邊：說明放在標籤左邊，上緣對齊
+  box.style.left = `${Math.max(r.left - box.offsetWidth - 6, 4)}px`;
+  box.style.top = `${Math.min(Math.max(r.top, 4), innerHeight - box.offsetHeight - 4)}px`;
+}
+
+function renderItemInfo() {
+  const box = $('itemInfo');
+  const sub = $('itemSub');
+  box.hidden = !openItem;
+  sub.hidden = !openItem?.sub;
+  if (!openItem) return;
+  box.innerHTML = itemCard(openItem.id, true);
+  placeNear(box, openItem.rect);
+  if (!openItem.sub) return;
+  sub.innerHTML = itemCard(openItem.sub, true);       // 高級裝的說明放在原本說明的旁邊，不蓋住它
+  const r = box.getBoundingClientRect();
+  const left = r.right + 6 + sub.offsetWidth <= innerWidth - 4 ? r.right + 6 : Math.max(r.left - sub.offsetWidth - 6, 4);
+  sub.style.left = `${left}px`;
+  sub.style.top = `${Math.min(Math.max(r.top, 4), innerHeight - sub.offsetHeight - 4)}px`;
+}
+
+function updateHover(e) {
+  const found = combineTarget(e);
+  if (found?.key === drag.hover?.key) return;
+  hideCombo();
+  drag.hover = null;
+  if (!found) return;
+  const instant = !!found.target.unit;                   // 角色身上（拖到角色或身上的裝備）合成不用等；裝備欄裡的要停留
+  const hover = drag.hover = { ...found, ready: instant };
+  if (!instant) {
+    hover.timer = setTimeout(() => {
+      hover.ready = true;
+      showCombo(hover);
+    }, COMBINE_HOVER * 1000);
+  }
+  showCombo(hover);
+}
+
+// 裝備放開在裝備欄某格：只能放進空格；兩件裝備合成要先停留夠久（見 combineTarget）
+function dropOnInventory(slot, id, removeSource, from) {
+  if (inventory[slot]) return;
+  removeSource();
+  inventory[slot] = id;
+  if (couponOptions[from]) {                           // 券移動位置，固定的選項跟著走
+    couponOptions[slot] = couponOptions[from];
+    delete couponOptions[from];
+  }
+}
+
+// 消耗品：放到空格是移動整疊，放到角色身上是使用（戰鬥中場上的角色不能用）
+function dropTool(e, id, src) {
+  const target = document.elementFromPoint(e.clientX, e.clientY);
+  const slot = target?.closest('[data-inv]');
+  if (slot) {
+    dropOnInventory(Number(slot.dataset.inv), id, () => { inventory[src.inv] = null; }, src.inv);
+    return;
+  }
+  const to = slotAt(target);
+  const unit = to !== null && !locked(to) ? units[to] : null;
+  if (!unit?.items?.length) return;
+  if (--toolCount[id] <= 0) inventory[inventory.indexOf(id)] = null;   // 先消耗，騰出的格子可以放卸下的裝備
+  const items = unit.items.splice(0);
+  for (const item of id === 'reforger' ? items.map(reforge) : items) if (!addItem(item)) rewardItem(item);   // 裝備欄放不下的變成獎勵球
+  flushRewards();
+}
+
+function dropItem(e) {
+  const { id, src } = drag;
+  if (isTool(id)) return dropTool(e, id, src);
+  const removeSource = () => {
+    if (src.inv !== undefined) inventory[src.inv] = null;
+    else src.unit.items.splice(src.idx, 1);
+  };
+  const { hover } = drag;
+  if (hover?.ready) {                                  // 停留夠久：合成
+    const { target, result } = hover;
+    removeSource();
+    onCombine();
+    if (target.inv !== undefined) inventory[target.inv] = result;
+    else withFighter(target.unit, () => { target.unit.items[target.unit === src.unit && src.idx < target.idx ? target.idx - 1 : target.idx] = result; });
+    return;
+  }
+  const target = document.elementFromPoint(e.clientX, e.clientY);
+  const slot = target?.closest('[data-inv]');
+  if (slot) {
+    dropOnInventory(Number(slot.dataset.inv), id, removeSource, src.inv);
+    return;
+  }
+  const unit = unitHit(target)?.unit;
+  if (isCoupon(id) || !unit || unit === src.unit) return;   // 裝備券不能裝到角色身上
+  removeSource();
+  if (withFighter(unit, () => equipOn(unit, id))) return;
+  if (src.inv !== undefined) inventory[src.inv] = id;           // 裝不下：放回原處
+  else src.unit.items.splice(src.idx, 0, id);
+}
+
+function endDrag(e) {
+  if (drag?.pointer !== e.pointerId) return;
+  const { ghost, moved } = drag;
+  const onTrash = moved && drag.kind === 'unit' && overTrash(e);   // 要在收起垃圾桶之前判斷
+  ghost.remove();
+  if (drag.kind === 'item' && moved && e.type !== 'pointercancel') updateHover(e);   // 放開的位置若已不在原本停留的裝備上，就不算停留
+  hideCombo();
+  const info = drag;
+  drag = null;
+  $('trash').hidden = true;
+  $('trash').classList.remove('hot');
+  const cancelled = e.type === 'pointercancel';
+
+  if (info.kind === 'item') {
+    if (!moved) {                // 點擊裝備：顯示說明
+      if (!cancelled && isCoupon(info.id)) openCoupon(info.src.inv);
+      else if (!cancelled) openItem = { id: info.id, rect: info.rect };
+    } else if (!cancelled) {
+      drag = info;               // dropItem 需要來源資訊
+      dropItem(e);
+      drag = null;
+    }
+    render();
+    return;
+  }
+
+  const { from, unit } = info;
+  if (!moved) {                  // 點擊：顯示詳細面板
+    if (!cancelled) selected = unit;
+    render();
+    return;
+  }
+
+  // 拖曳途中角色可能已被合成或開戰鎖定
+  const to = slotAt(document.elementFromPoint(e.clientX, e.clientY));
+  if (!cancelled && units[from] === unit && !locked(from)) {
+    if (onTrash) {
+      if (unit.tree) { /* 大樹不能賣 */ }
+      else if ((unit.items?.length ?? 0) > freeInventory()) warnItems();   // 裝備欄放不下身上的裝備，不能賣
+      else {
+        sell(from);
+        return;
+      }
+    } else if (to !== null && !locked(to)) {
+      if ((unit.tree || units[to]?.tree) && Math.max(from, to) >= BOARD_SIZE) { /* 大樹只能和場上的格子換位置，不能進備戰區 */ }
+      else if (from >= BOARD_SIZE && to < BOARD_SIZE && !units[to] && boardCount() >= level) warnFull();   // 場上人數已滿，不能再放
+      else [units[from], units[to]] = [units[to], units[from]];
+    }
+  }
+  render();                      // 放開後原位置的角色要回來（沒換位置時）
+}
+addEventListener('pointerup', endDrag);
+addEventListener('pointercancel', endDrag);
+addEventListener('blur', () => drag && endDrag({ pointerId: drag.pointer, type: 'pointercancel' }));
+
+$('refresh').onclick = payRefresh;
+$('levelUp').onclick = buyExp;
+$('battle').onclick = startBattle;
+
+// 全螢幕（瀏覽器不支援就隱藏按鈕；iPad 的 Safari 要用 webkit 開頭的版本）
+const fullscreenRoot = document.documentElement;
+const requestFullscreen = fullscreenRoot.requestFullscreen ?? fullscreenRoot.webkitRequestFullscreen;
+const exitFullscreen = document.exitFullscreen ?? document.webkitExitFullscreen;
+const fullscreenOn = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
+$('fs').hidden = !requestFullscreen;
+$('fs').onclick = () => (fullscreenOn() ? exitFullscreen.call(document) : requestFullscreen.call(fullscreenRoot))?.catch?.(() => {});
+['fullscreenchange', 'webkitfullscreenchange'].forEach(name => document.addEventListener(name, () => $('fs').classList.toggle('on', fullscreenOn())));
+
+// 選擇賽季後才建立卡池與畫面；遊戲結束重新整理頁面就會回到這裡
+function startSeason(id) {
+  CARDS = buildPool(id);
+  $('menu').hidden = true;
+  document.body.classList.add('playing');
+  buildBoard();
+  buildBench();
+  buildInventory();
+  buildShop();
+  const card = randomCard(0);    // 開局商店不賣東西，改為隨機送一個普通角色（金幣 0）
+  giveUnit(card, 1, []);
+  render();
+}
+$('seasons').innerHTML = Array.from({ length: 4 }, (_, i) => {
+  const season = SEASONS[i];
+  return season ? `<button class="cell on" data-season="${season.id}"><b>賽季${season.id}</b><span>${season.name}</span></button>`
+    : '<button class="cell" disabled><b>敬請期待</b></button>';
+}).join('');
+$('seasons').onclick = e => {
+  const cell = e.target.closest('[data-season]');
+  if (cell) startSeason(Number(cell.dataset.season));
+};
+</script>
+</body>
+</html>
