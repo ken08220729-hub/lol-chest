@@ -1,0 +1,8 @@
+# Render 的設定檔：連到這個 GitHub 倉庫時，會自動照這份建立伺服器
+services:
+  - type: web
+    name: auto-chess-server
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
